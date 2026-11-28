@@ -1,0 +1,16 @@
+# Render setup for Good Reel Hunting (used by Render's "Blueprint" option).
+services:
+  - type: web
+    name: good-reel-hunting
+    runtime: node
+    rootDir: good-reel-hunting
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Paste your database connection string here when Render asks.
+      - key: DATABASE_URL
+        sync: false

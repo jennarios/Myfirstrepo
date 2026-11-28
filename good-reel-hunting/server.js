@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { MOVIES, SERVICES } = require('./data/catalog');
+const { createStore } = require('./store');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'data', 'db.json');
@@ -13,9 +14,10 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const CLUE_COUNT = 5;
 
 // ---------- storage ----------
+// Filled in by start() below — see store.js for where nights are saved.
 let db = { nights: {} };
-try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch { /* first run */ }
-const save = () => fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+let save = () => {};
+let store = null;
 
 const rid = (bytes = 9) => crypto.randomBytes(bytes).toString('base64url');
 const movieById = Object.fromEntries(MOVIES.map((mv) => [mv.id, mv]));
@@ -348,6 +350,7 @@ async function handleApi(req, res, url) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if (url.pathname === '/healthz') return send(res, 200, { ok: true });
   if (url.pathname.startsWith('/api/')) {
     handleApi(req, res, url).catch((e) => { console.error(e); fail(res, 500, 'Server error'); });
   } else {
@@ -355,4 +358,18 @@ const server = http.createServer((req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`🎬 Good Reel Hunting running at http://localhost:${PORT}`));
+async function start() {
+  store = await createStore({ databaseUrl: process.env.DATABASE_URL, file: DB_FILE });
+  db = store.db;
+  save = store.save;
+  server.listen(PORT, () => console.log(`🎬 Good Reel Hunting running at http://localhost:${PORT} (saving to ${store.kind})`));
+}
+
+// Hosting services send SIGTERM before restarting — finish saving first.
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, async () => {
+    try { await store?.flush(); } finally { process.exit(0); }
+  });
+}
+
+start().catch((e) => { console.error('Could not start:', e.message); process.exit(1); });

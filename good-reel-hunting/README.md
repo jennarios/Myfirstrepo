@@ -17,10 +17,11 @@ The host can turn snacks, board games and party games on or off.
 
 ## Run it
 
-Requires [Node.js](https://nodejs.org) 18 or newer. There's nothing to install.
+Requires [Node.js](https://nodejs.org) 18 or newer.
 
 ```bash
 cd good-reel-hunting
+npm install
 npm start
 ```
 
@@ -28,16 +29,29 @@ Open http://localhost:3000. Other phones on the same Wi-Fi can open `http://<thi
 
 **Testing tip:** as host, go to the **Family** tab and use **Open doors now** and **Start movie now** to skip ahead without waiting.
 
+## Put it online (Render + Neon, both free to start)
+
+1. **Database (Neon):** sign up at neon.tech → create a project → copy the **connection string** (starts with `postgresql://`).
+2. **App (Render):** sign up at render.com with GitHub → **New → Blueprint** → choose this repository and branch → Render reads `render.yaml`.
+3. When asked for `DATABASE_URL`, paste the Neon connection string → **Apply**.
+4. After a few minutes you get a web address like `https://good-reel-hunting.onrender.com`.
+
+Without `DATABASE_URL` the app saves to `data/db.json` (fine on your own computer, erased on Render's free plan).
+On the free plan the app sleeps after ~15 min of no visitors; the next visit takes ~30–60 s to wake.
+
+**Add to home screen:** open the web address on a phone → iPhone: Share → *Add to Home Screen*; Android: ⋮ → *Add to Home screen*.
+
 ## How it's built
 
 | Piece | File |
 |---|---|
 | Server, rules, and privacy (who sees what) | `server.js` |
+| Saving (Postgres or local file) | `store.js` |
+| Hosting setup | `../render.yaml` |
 | Sample movie catalog | `data/catalog.js` |
 | App screens | `public/app.js` |
 | Look & feel (marquee theme) | `public/styles.css` |
 
-Data is saved to `data/db.json`.
 
 ## Not real yet (prototype)
 
@@ -45,7 +59,6 @@ Data is saved to `data/db.json`.
 - **Streaming services can't be signed into.** None of them offer that to outside apps, so the host checks off what they subscribe to instead.
 - **Auto-playing on the TV** isn't possible on most TVs. The reveal gives the host an "Open in …" button instead. Roku remote-launch is a possible future bonus.
 - **No real accounts yet.** Each phone remembers its invite.
-- **Hosting:** this needs to be put on a server (e.g. Render, Railway, Fly.io) so family can join from anywhere.
 
 ## Ideas queued up
 
