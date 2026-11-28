@@ -557,6 +557,11 @@ function FamilyPanel({ v, act }) {
         }} />
         <Button style={{ flex: 1 }} title="Copy code" kind="ghost" onPress={async () => { await Clipboard.setStringAsync(v.code); toast('Code copied!'); }} />
       </View>
+      <Card>
+        <H3>📺 SHOW IT ON THE TV</H3>
+        <P small muted>On your TV's web browser, go to <B>{API_URL.replace(/^https?:\/\//, '')}/tv</B> and enter code <B>{v.code}</B>. Or open TV mode on this phone and AirPlay it to the TV.</P>
+        <Button title="Open TV mode" kind="red" onPress={() => Linking.openURL(`${API_URL}/#/tv/${v.code}`)} />
+      </Card>
       <Card style={{ gap: 0 }}>
         <H3 style={{ marginBottom: 4 }}>WHO'S COMING ({v.members.length})</H3>
         {v.members.map((m, i) => (

@@ -361,3 +361,48 @@ body[data-stage="previews"] .stage-label { animation: blink 1s steps(2) infinite
 .divider { text-align: center; color: var(--muted); font-size: .8rem; letter-spacing: .2em; text-transform: uppercase; margin: 18px 0; display: flex; align-items: center; gap: 12px; }
 .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .film-strip { height: 14px; background: repeating-linear-gradient(90deg, transparent 0 8px, var(--bg) 8px 16px) center / auto 6px no-repeat, #000; margin: 22px -16px; opacity: .7; }
+
+/* ---------- TV mode (big screen, seen from the couch) ---------- */
+html:has(body.tv-mode) { font-size: clamp(14px, 1.15vw, 44px); }
+body.tv-mode #app { max-width: none; padding: 2.2vh 2.5vw; }
+body.tv-mode { overflow-x: hidden; }
+.tv { display: flex; flex-direction: column; gap: 2.2vh; min-height: 95vh; }
+.tv-hero { display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 3vw; padding: 3.2vh 3vw; }
+.tv-hero-left { text-align: left; }
+.tv-hero-left .night-title { font-size: 3.4rem; margin-top: .6rem; }
+.tv-hero-left .times { font-size: 1.3rem; }
+.tv-hero .stage-label { font-size: 1.5rem; }
+.tv-hero-right { text-align: center; }
+.tv-hero-right .count-label { font-size: 1.15rem; margin-top: 0; }
+.tv-hero .clock .unit { min-width: 7.5rem; padding: .5rem .3rem .3rem; }
+.tv-hero .clock b { font-size: 6.5rem; }
+.tv-hero .clock small { font-size: .9rem; }
+.tv-grid { display: grid; grid-template-columns: 1fr 1fr minmax(16rem, .8fr); gap: 2vw; flex: 1; }
+.tv-grid .tv-wide { grid-column: span 1; }
+.tv-panel { background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-radius: 1rem; padding: 1.6rem 1.8rem; font-size: 1.25rem; min-width: 0; }
+.tv-panel h3 { font-size: 1.9rem; margin-bottom: .6rem; }
+.tv-list { list-style: none; margin: 0; padding: 0; }
+.tv-list li { display: flex; align-items: center; gap: .9rem; padding: .7rem 0; border-bottom: 1px dashed var(--line); font-weight: 600; }
+.tv-list li:last-child { border-bottom: 0; }
+.tv-list .grow { flex: 1; min-width: 0; }
+.tv-list .pill { font-size: .85rem; padding: .25rem .7rem; }
+.tv-list .votes { font-size: 2rem; width: 2.4rem; }
+.tv-list li.claimed .name { text-decoration: line-through; text-decoration-color: var(--red); color: var(--muted); }
+.tv-clues li { font-size: 1.45rem; padding: .9rem 1rem .9rem 3.6rem; }
+.tv-clues li::before { width: 2rem; height: 2rem; line-height: 2.1rem; font-size: 1.4rem; top: .8rem; left: .8rem; }
+.tv-join { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tv-qr { background: #fff; border-radius: .8rem; padding: .7rem; width: min(100%, 15rem); }
+.tv-qr svg { display: block; width: 100%; height: auto; }
+.tv-code { font-family: var(--font-num); font-size: 4rem; letter-spacing: .25em; color: var(--gold-soft); line-height: 1; padding-left: .25em; }
+.tv-reveal { display: grid; grid-template-columns: minmax(0, .8fr) 1.2fr; gap: 2.5vw; align-items: start; flex: 1; }
+.tv-reveal .tv-poster .poster.big { min-height: 60vh; width: 100%; max-width: none; }
+.tv-reveal .tv-poster .poster.big .p-title { font-size: 4.5rem; }
+.tv-winner { font-size: 4rem; line-height: 1.05; }
+.tv-why { font-size: 1.5rem; color: var(--gold-soft); }
+body.tv-mode .leader-ring { width: min(70vh, 70vw); }
+body.tv-mode .leader-num { font-size: 48vh; }
+body.tv-mode .leader-text { font-size: 3rem; }
+@media (max-width: 900px) {
+  .tv-hero, .tv-grid, .tv-reveal { grid-template-columns: 1fr; }
+  html:has(body.tv-mode) { font-size: 15px; }
+}

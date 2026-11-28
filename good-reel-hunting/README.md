@@ -11,7 +11,8 @@ Family movie night, made into an event.
 - **Board game vote:** suggest games, tap "I'm in", and the most votes rises to the top.
 - **Guess Tonight's Movie:** when doors open, clues about the winning movie unlock one by one. Guess earlier for more points.
 - **Forehead Flicks:** phone-on-forehead charades with movie titles.
-- **Reveal** at showtime with a curtain animation. The host gets an "Open in Disney+/Netflix/…" button.
+- **10-second film-leader countdown**, then the **reveal** with a curtain animation.
+- **TV mode:** open `/tv` on the TV's web browser and enter the invite code (or AirPlay/cast it). Shows the countdown, who's coming, snacks, a QR code to join, live clues and leaderboard, and the big reveal. Read-only: it never shows anyone's pick or the host's service/price info. The host gets an "Open in Disney+/Netflix/…" button.
 
 The host can turn snacks, board games and party games on or off.
 

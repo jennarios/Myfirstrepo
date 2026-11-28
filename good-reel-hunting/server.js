@@ -157,6 +157,36 @@ function view(n, me) {
   return v;
 }
 
+// ---------- TV view (big screen) ----------
+// Opened with just the invite code, so it shows only what every guest can see:
+// no one's secret pick, and none of the host-only service/price details.
+function tvView(n) {
+  const now = Date.now();
+  tick(n, now);
+  const stage = stageOf(n);
+  const nameOf = (id) => n.members.find((x) => x.id === id)?.name || 'Someone';
+  const v = {
+    code: n.code, title: n.title, now, arriveAt: n.arriveAt, startAt: n.startAt, stage, features: n.features, catalog: catalog.mode,
+    hostName: nameOf(n.hostId),
+    members: n.members.map((x) => ({ name: x.name, isHost: x.id === n.hostId, picked: !!n.picks[x.id] })),
+    pickCount: Object.keys(n.picks).length,
+  };
+  if (n.features.snacks) v.snacks = n.snacks.map((s) => ({ name: s.name, claimedBy: s.claimedBy ? nameOf(s.claimedBy) : null }));
+  if (n.features.boardGames) {
+    v.boardGames = n.boardGames.map((g) => ({ name: g.name, votes: g.votes.length })).sort((a, b) => b.votes - a.votes).slice(0, 5);
+  }
+  const winner = movieOf(n, n.winner);
+  if (stage !== 'planning') {
+    const cs = clueState(n, now);
+    v.guess = { available: !!winner, clues: winner ? clues(winner).slice(0, cs.unlocked) : [], clueTimes: cs.times, total: CLUE_COUNT, leaderboard: leaderboard(n) };
+  }
+  if (stage === 'showtime') {
+    v.winner = publicMovie(winner);
+    v.winnerVotes = n.winnerVotes; v.totalPicks = n.totalPicks; v.drawMethod = n.drawMethod;
+  }
+  return v;
+}
+
 // ---------- http helpers ----------
 // The phone app (and its web preview) call the API from other addresses.
 // Access is controlled by each person's secret token, not cookies, so this is safe.
@@ -244,6 +274,14 @@ async function handleApi(req, res, url) {
     const mb = { id: rid(6), name, token: rid(18) };
     n.members.push(mb); save();
     return send(res, 200, { nightId: n.id, token: mb.token, code: n.code });
+  }
+
+  // Big-screen view by invite code (read-only).
+  if (req.method === 'GET' && parts[1] === 'tv' && parts[2]) {
+    const code = String(parts[2]).trim().toUpperCase();
+    const n = Object.values(db.nights).find((x) => x.code === code);
+    if (!n) return fail(res, 404, 'We couldn\'t find a movie night with that code.');
+    return send(res, 200, tvView(n));
   }
 
   // Everything below is /api/nights/:id/...

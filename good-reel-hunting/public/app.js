@@ -62,16 +62,53 @@ const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', m
 const fmtDay = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 const pad = (n) => String(n).padStart(2, '0');
 
+// ---------- the 10-second countdown before the reveal (film-leader style) ----------
+let leaderTick = null;
+function finalCountdown(v, now) {
+  const left = v.startAt - now;
+  const n = v.stage === 'seating' && left > 0 && left <= 10000 ? Math.ceil(left / 1000) : null;
+  let el = $('#leader');
+  if (!n) { el?.remove(); leaderTick = null; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'leader';
+    el.className = 'leader';
+    el.setAttribute('role', 'timer');
+    el.innerHTML = '<div class="leader-ring"><div class="leader-sweep"></div><div class="leader-cross"></div><div class="leader-num"></div></div><p class="leader-text">The movie is…</p>';
+    document.body.appendChild(el);
+  }
+  if (n !== leaderTick) {
+    leaderTick = n;
+    $('.leader-num', el).textContent = n;
+    const sweep = $('.leader-sweep', el);
+    sweep.style.animation = 'none'; void sweep.offsetWidth; sweep.style.animation = '';
+    if (navigator.vibrate) navigator.vibrate(n <= 3 ? 120 : 40);
+  }
+}
+
+function countdownParts(target, now) {
+  let diff = Math.max(0, target - now);
+  const dd = Math.floor(diff / 864e5); diff -= dd * 864e5;
+  const hh = Math.floor(diff / 36e5); diff -= hh * 36e5;
+  const mm = Math.floor(diff / 6e4); diff -= mm * 6e4;
+  return { dd, hh, mm, ss: Math.floor(diff / 1e3) };
+}
+
 // ---------- router ----------
 let cleanup = () => {};
 function route() {
   cleanup(); cleanup = () => {};
   document.body.dataset.stage = 'planning';
+  document.body.classList.remove('tv-mode');
+  $('#leader')?.remove();
+  // good-reel-hunting.onrender.com/tv is the easy address to type on a TV.
+  if (location.pathname.replace(/\/$/, '') === '/tv' && !location.hash) { history.replaceState(null, '', '/#/tv'); }
   const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
   window.scrollTo(0, 0);
   if (page === 'host') return renderHost();
   if (page === 'join') return renderJoin(arg || '');
   if (page === 'night' && arg) return renderNight(arg);
+  if (page === 'tv') return arg ? renderTv(arg.toUpperCase()) : renderTvEntry();
   return renderHome();
 }
 window.addEventListener('hashchange', route);
@@ -330,30 +367,6 @@ function renderNight(id) {
     }
   }
 
-  // ----- the 10-second countdown before the reveal -----
-  let lastTick = null;
-  function finalCountdown(v, now) {
-    const left = v.startAt - now;
-    const n = v.stage === 'seating' && left > 0 && left <= 10000 ? Math.ceil(left / 1000) : null;
-    let el = $('#leader');
-    if (!n) { el?.remove(); lastTick = null; return; }
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'leader';
-      el.className = 'leader';
-      el.setAttribute('role', 'timer');
-      el.innerHTML = '<div class="leader-ring"><div class="leader-sweep"></div><div class="leader-cross"></div><div class="leader-num"></div></div><p class="leader-text">The movie is…</p>';
-      document.body.appendChild(el);
-    }
-    if (n !== lastTick) {
-      lastTick = n;
-      $('.leader-num', el).textContent = n;
-      const sweep = $('.leader-sweep', el);
-      sweep.style.animation = 'none'; void sweep.offsetWidth; sweep.style.animation = '';
-      if (navigator.vibrate) navigator.vibrate(n <= 3 ? 120 : 40);
-    }
-  }
-
   // ----- tabs -----
   function renderTabs() {
     const v = S.v;
@@ -587,6 +600,11 @@ function renderNight(id) {
           <div class="small" style="word-break:break-all">${esc(link)}</div>
         </div>
         <div class="row"><button class="btn btn-gold grow" id="share">Share invite</button><button class="btn btn-ghost grow" id="copy">Copy link</button></div>
+        <div class="card stack">
+          <h3>📺 Show it on the TV</h3>
+          <p class="small muted">On your TV's web browser, go to <strong>${esc(location.host)}/tv</strong> and enter code <strong>${esc(v.code)}</strong>. Or open TV mode here and AirPlay / cast this screen to the TV.</p>
+          <a class="btn btn-red btn-block" href="#/tv/${esc(v.code)}" target="_blank" rel="noopener">Open TV mode</a>
+        </div>
         <div class="card"><h3>Who's coming (${v.members.length})</h3><ul class="list">${v.members.map((m) => `
           <li><div class="grow"><div class="name">${esc(m.name)}${m.isMe ? ' (you)' : ''}</div><div class="sub">${m.isHost ? 'Host' : 'Guest'}</div></div>
           ${v.stage === 'planning' ? (m.picked ? '<span class="pill good">Picked ✓</span>' : '<span class="pill">Not yet</span>') : ''}</li>`).join('')}</ul></div>
@@ -616,7 +634,137 @@ function renderNight(id) {
   load();
   const poll = setInterval(load, 3000);
   const tick = setInterval(renderHero, 1000);
-  cleanup = () => { alive = false; $('#leader')?.remove(); clearInterval(poll); clearInterval(tick); $$('.overlay').forEach((o) => o.remove()); };
+  cleanup = () => { alive = false; clearInterval(poll); clearInterval(tick); $$('.overlay').forEach((o) => o.remove()); };
+}
+
+// ---------- TV mode (big screen, read-only) ----------
+function renderTvEntry() {
+  app.innerHTML = `
+    <div class="stack" style="max-width:520px;margin:0 auto">
+      ${logo('TV mode')}
+      <form id="tvForm" class="card stack" style="margin-top:22px">
+        <label class="field"><span>Invite code</span><input class="code-input" type="text" name="code" maxlength="6" autocomplete="off" required></label>
+        <button class="btn btn-gold btn-block" type="submit">Show on this screen 📺</button>
+      </form>
+    </div>`;
+  const f = $('#tvForm'); f.code.focus();
+  f.addEventListener('submit', (e) => { e.preventDefault(); location.hash = `#/tv/${f.code.value.trim().toUpperCase()}`; });
+}
+
+let qrLib = null;
+function loadQr() {
+  if (!qrLib) qrLib = new Promise((resolve) => { const sc = document.createElement('script'); sc.src = '/vendor/qrcode.js'; sc.onload = () => resolve(window.qrcode); sc.onerror = () => resolve(null); document.head.appendChild(sc); });
+  return qrLib;
+}
+
+function renderTv(code) {
+  document.body.classList.add('tv-mode');
+  let v = null, offset = 0, lastJson = '', alive = true, bumping = false;
+  const joinUrl = `${location.origin}/#/join/${code}`;
+  app.innerHTML = `
+    <div class="tv">
+      <header class="marquee tv-hero" id="tvHero"></header>
+      <div id="tvBody"><p class="muted center">Warming up the projector…</p></div>
+    </div>`;
+
+  async function load() {
+    try {
+      const nv = await api(`/api/tv/${encodeURIComponent(code)}`);
+      offset = nv.now - Date.now();
+      const json = JSON.stringify({ ...nv, now: 0 });
+      v = nv;
+      if (json !== lastJson) { lastJson = json; await body(); }
+      hero();
+    } catch (err) { if (alive) $('#tvBody').innerHTML = `<div class="card center stack"><p>${esc(err.message)}</p><a class="btn btn-gold" href="#/tv">Try another code</a></div>`; }
+  }
+
+  function hero() {
+    if (!v) return;
+    const now = Date.now() + offset;
+    const st = v.stage === 'showtime' ? 'showtime' : v.stage === 'seating' ? (v.startAt - now <= 10 * 60 * 1000 ? 'previews' : 'seating') : 'planning';
+    document.body.dataset.stage = st;
+    finalCountdown(v, now);
+    const { dd, hh, mm, ss } = countdownParts(st === 'planning' ? v.arriveAt : v.startAt, now);
+    const labels = { planning: 'Coming Soon', seating: 'Now Seating', previews: 'Previews', showtime: 'Now Showing' };
+    $('#tvHero').innerHTML = `
+      <div class="tv-hero-left">
+        <div class="stage-label">${labels[st]}</div>
+        <h1 class="night-title">${esc(v.title)}</h1>
+        <div class="times">${fmtDay(v.startAt)} · Arrive by <strong>${fmtTime(v.arriveAt)}</strong> · Movie at <strong>${fmtTime(v.startAt)}</strong></div>
+      </div>
+      <div class="tv-hero-right">
+        ${st === 'showtime' ? '<div class="count-label">🍿 Lights down — enjoy the show 🍿</div>' : `
+          <div class="count-label">${st === 'planning' ? 'Doors open in' : 'Showtime in'}</div>
+          <div class="clock">
+            ${dd ? `<div class="unit"><b>${dd}</b><small>days</small></div>` : ''}
+            <div class="unit"><b>${pad(hh)}</b><small>hrs</small></div>
+            <div class="unit"><b>${pad(mm)}</b><small>min</small></div>
+            <div class="unit"><b>${pad(ss)}</b><small>sec</small></div>
+          </div>`}
+      </div>`;
+    if (!bumping && ((v.stage === 'planning' && now >= v.arriveAt) || (v.stage === 'seating' && now >= v.startAt))) {
+      bumping = true; load().finally(() => { bumping = false; });
+    }
+  }
+
+  const list = (items, empty) => (items.length ? `<ul class="tv-list">${items.join('')}</ul>` : `<p class="muted">${empty}</p>`);
+  const leaderboard = (lb) => list((lb || []).map((p, i) => `<li><span class="votes">${i + 1}</span><span class="grow">${esc(p.name)}</span>${p.solved ? '<span class="pill good">Got it</span>' : ''}<span class="pill gold">${p.points} pts</span></li>`), 'No guesses yet.');
+
+  async function joinPanel() {
+    const qr = await loadQr();
+    let svg = '';
+    if (qr) { const q = qr(0, 'M'); q.addData(joinUrl); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+    return `<section class="tv-panel tv-join">
+      <h3>Join on your phone</h3>
+      <div class="tv-qr">${svg}</div>
+      <p class="muted">or enter code</p>
+      <div class="tv-code">${esc(v.code)}</div>
+    </section>`;
+  }
+
+  async function body() {
+    const el = $('#tvBody');
+    if (v.stage === 'showtime') {
+      const why = { majority: `${v.winnerVotes} of you picked this one — majority rules!`, tie: `A tie at ${v.winnerVotes} votes — this one won the coin flip!`, random: `Drawn at random from ${v.totalPicks} secret pick${v.totalPicks === 1 ? '' : 's'}.`, host: 'Chosen by the host.' }[v.drawMethod] || '';
+      el.innerHTML = v.winner ? `
+        <div class="tv-reveal">
+          <div class="reveal tv-poster"><div class="curtain l"></div><div class="curtain r"></div>${poster(v.winner, { big: true, attrs: 'tabindex="-1"' })}</div>
+          <div class="tv-panel stack">
+            <div class="confetti">🎉🍿🎬🍿🎉</div>
+            <h2 class="tv-winner">${esc(v.winner.title)}</h2>
+            <p class="muted">${esc([metaLine(v.winner), v.winner.genre].filter(Boolean).join(' · '))}</p>
+            <p class="tv-why">${why}</p>
+            <p>${esc(v.winner.blurb)}</p>
+            ${v.guess && v.guess.leaderboard.some((p) => p.points) ? `<h3>Guess the Movie — top scores</h3>${leaderboard(v.guess.leaderboard.slice(0, 3))}` : ''}
+          </div>
+        </div>` : '<div class="tv-panel center"><h2>No movie was picked tonight!</h2></div>';
+      return;
+    }
+    const join = await joinPanel();
+    if (v.stage === 'seating') {
+      const g = v.guess;
+      const clueItems = g.available ? Array.from({ length: g.total }, (_, i) => (i < g.clues.length ? `<li>${esc(g.clues[i])}</li>` : `<li class="locked">Clue ${i + 1} at ${fmtTime(g.clueTimes[i])}</li>`)).join('') : '';
+      el.innerHTML = `<div class="tv-grid">
+        <section class="tv-panel tv-wide"><h3>🕵️ Guess tonight's movie</h3>${g.available ? `<ol class="clues tv-clues">${clueItems}</ol><p class="muted">Guess on your phone — earlier guesses score more!</p>` : '<p class="muted">The host is choosing tonight\'s movie…</p>'}</section>
+        <section class="tv-panel"><h3>🏆 Leaderboard</h3>${leaderboard(g.leaderboard)}</section>
+        ${join}
+      </div>`;
+      return;
+    }
+    // planning
+    const snacks = v.snacks ? `<section class="tv-panel"><h3>🍿 Snacks</h3>${list(v.snacks.map((x) => `<li class="${x.claimedBy ? 'claimed' : ''}"><span class="grow name">${esc(x.name)}</span>${x.claimedBy ? `<span class="pill good">${esc(x.claimedBy)}</span>` : '<span class="pill">Up for grabs</span>'}</li>`), 'No snacks yet.')}</section>` : '';
+    const games = v.boardGames && v.boardGames.length ? `<section class="tv-panel"><h3>🎲 Board game vote</h3>${list(v.boardGames.map((g, i) => `<li><span class="votes">${g.votes}</span><span class="grow">${i === 0 ? '👑 ' : ''}${esc(g.name)}</span></li>`), '')}</section>` : '';
+    el.innerHTML = `<div class="tv-grid">
+      <section class="tv-panel"><h3>👪 Who's coming · ${v.pickCount}/${v.members.length} picked</h3>${list(v.members.map((m) => `<li><span class="grow">${esc(m.name)}${m.isHost ? ' <span class="muted small">(host)</span>' : ''}</span>${m.picked ? '<span class="pill good">Picked ✓</span>' : '<span class="pill">Not yet</span>'}</li>`), '')}</section>
+      ${snacks || games}
+      ${join}
+    </div>`;
+  }
+
+  load();
+  const poll = setInterval(load, 3000);
+  const tick = setInterval(hero, 1000);
+  cleanup = () => { alive = false; clearInterval(poll); clearInterval(tick); };
 }
 
 // ---------- Forehead Flicks (plays on one phone) ----------
