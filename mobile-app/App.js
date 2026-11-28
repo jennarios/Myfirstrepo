@@ -16,8 +16,11 @@ import HomeScreen from './src/screens/HomeScreen';
 import HostScreen from './src/screens/HostScreen';
 import JoinScreen from './src/screens/JoinScreen';
 import NightScreen from './src/screens/NightScreen';
+import ForeheadFlicks from './src/screens/ForeheadFlicks';
 
-const SCREENS = { home: HomeScreen, host: HostScreen, join: JoinScreen, night: NightScreen };
+// Forehead Flicks is a full screen (not a pop-up) so it can turn sideways on iPhone.
+const ForeheadScreen = ({ nav, params }) => <ForeheadFlicks movies={params.movies || []} onClose={nav.back} />;
+const SCREENS = { home: HomeScreen, host: HostScreen, join: JoinScreen, night: NightScreen, forehead: ForeheadScreen };
 
 export default function App() {
   const [fontsLoaded] = useFonts({ Limelight_400Regular, BebasNeue_400Regular, WorkSans_400Regular, WorkSans_500Medium, WorkSans_600SemiBold, WorkSans_700Bold });
@@ -45,13 +48,21 @@ export default function App() {
     return () => sub.remove();
   }, [onBack]);
 
-  const top = stack[stack.length - 1];
-  const Screen = SCREENS[top.name];
+
   return (
     <SafeAreaProvider>
       <View style={styles.root}>
         <StatusBar style="light" />
-        {fontsLoaded ? <Screen key={stack.length + top.name} nav={nav} params={top.params} /> : null}
+        {/* Screens underneath stay mounted (hidden), so going back keeps your place. */}
+        {fontsLoaded ? stack.map((entry, i) => {
+          const Screen = SCREENS[entry.name];
+          const isTop = i === stack.length - 1;
+          return (
+            <View key={`${i}-${entry.name}`} style={[StyleSheet.absoluteFill, !isTop && { display: 'none' }]}>
+              <Screen nav={nav} params={entry.params} focused={isTop} />
+            </View>
+          );
+        }) : null}
         <ToastHost />
       </View>
     </SafeAreaProvider>

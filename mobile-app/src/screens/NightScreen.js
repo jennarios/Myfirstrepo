@@ -3,7 +3,6 @@ import { View, Text, Pressable, Modal, Share, Alert, Platform, Animated, Linking
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import Screen from '../Screen';
-import ForeheadFlicks from './ForeheadFlicks';
 import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poster, toast, buzz } from '../components';
 import { api, local, API_URL } from '../api';
 import { fmtDay, fmtTime, pad } from '../format';
@@ -38,7 +37,6 @@ export default function NightScreen({ nav, params }) {
   const [now, setNow] = useState(Date.now());
   const [tab, setTab] = useState(params.justCreated ? 'family' : 'movie');
   const [movies, setMovies] = useState(null);
-  const [forehead, setForehead] = useState(false);
   const scrollRef = useRef(null);
   const lastStage = useRef(null);
   const bumping = useRef(false);
@@ -107,7 +105,7 @@ export default function NightScreen({ nav, params }) {
 
   const tabs = TABS.filter((x) => !x.feature || v.features[x.feature]);
   const st = displayStage(v, serverNow);
-  const ctx = { v, act, movies, getMovies, nav, setTab, serverNow, openForehead: () => setForehead(true) };
+  const ctx = { v, act, movies, getMovies, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }) };
   const Panel = { movie: v.stage === 'planning' ? PickPanel : v.stage === 'seating' ? GuessPanel : RevealPanel, snacks: SnacksPanel, board: BoardPanel, games: GamesPanel, family: FamilyPanel }[tab] || PickPanel;
 
   return (
@@ -129,9 +127,6 @@ export default function NightScreen({ nav, params }) {
           );
         })}
       </View>
-      <Modal visible={forehead} animationType="slide" onRequestClose={() => setForehead(false)} supportedOrientations={['portrait', 'landscape']}>
-        {forehead ? <ForeheadFlicks movies={movies || []} onClose={() => setForehead(false)} /> : null}
-      </Modal>
     </View>
   );
 }
@@ -456,7 +451,7 @@ function GamesPanel({ v, setTab, openForehead, getMovies }) {
       <Card>
         <H3>🤳 FOREHEAD FLICKS</H3>
         <P small muted>Hold the phone on your forehead facing everyone. They act out the movie — you guess! Tilt down when you get it, tilt up to pass. 60 seconds.</P>
-        <Button title="Play" onPress={async () => { await getMovies(); openForehead(); }} />
+        <Button title="Play" onPress={async () => openForehead(await getMovies())} />
       </Card>
       <Card>
         <H3>🕵️ GUESS TONIGHT'S MOVIE</H3>

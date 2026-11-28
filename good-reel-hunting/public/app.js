@@ -547,23 +547,51 @@ function renderNight(id) {
 }
 
 // ---------- Forehead Flicks (plays on one phone) ----------
+// Tilt the screen toward the floor = got it, toward the ceiling = pass (buttons work too).
+// Phones report tilt with different +/- signs, so we learn the sign when you tap Start:
+// at that moment you're looking at the screen, so it's facing up toward you.
 function foreheadFlicks(movies) {
   const deck = [...movies].sort(() => Math.random() - 0.5);
-  let i = 0, score = 0, left = 60;
+  let i = 0, score = 0, left = 60, phase = 'intro';
   const results = [];
   const ov = document.createElement('div');
-  ov.className = 'overlay';
+  ov.className = 'overlay ff';
   document.body.appendChild(ov);
-  let timer;
+  let timer, readyTimer;
+  let lastZ = null, faceUpSign = null, armed = false;
+
+  const onMotion = (e) => {
+    const g = e.accelerationIncludingGravity; if (!g || g.z == null) return;
+    lastZ = g.z;
+    if (phase !== 'play' || faceUpSign == null) return;
+    const z = g.z * faceUpSign; // now: positive = screen facing up, negative = facing down
+    if (!armed) { if (Math.abs(z) < 3.5) armed = true; return; }
+    if (z < -7) { armed = false; answer(true); }
+    else if (z > 7) { armed = false; answer(false); }
+  };
+  const stopMotion = () => window.removeEventListener('devicemotion', onMotion);
+  const close = () => { clearInterval(timer); clearInterval(readyTimer); stopMotion(); ov.remove(); };
+
+  const flash = (cls) => { ov.classList.add(cls); setTimeout(() => ov.classList.remove(cls), 350); };
+  const answer = (ok) => {
+    if (phase !== 'play' || i >= deck.length) return;
+    if (navigator.vibrate) navigator.vibrate(ok ? 60 : [30, 40, 30]);
+    flash(ok ? 'ff-good' : 'ff-pass');
+    if (ok) score++;
+    results.push({ title: deck[i].title, ok });
+    i++;
+    show();
+  };
+
   const end = () => {
-    clearInterval(timer);
+    phase = 'done'; clearInterval(timer); stopMotion();
     ov.innerHTML = `
       <div class="ov-top"><button class="back" data-x>✕ Close</button><span></span></div>
-      <div class="ov-card"><div><div class="ov-title">${score} point${score === 1 ? '' : 's'}!</div>
+      <div class="ov-card"><div style="width:100%"><div class="ov-title">${score} point${score === 1 ? '' : 's'}!</div>
         <ul class="list" style="text-align:left;margin-top:16px">${results.map((r) => `<li><div class="grow">${esc(r.title)}</div><span class="pill ${r.ok ? 'good' : ''}">${r.ok ? 'Got it' : 'Passed'}</span></li>`).join('')}</ul></div></div>
       <button class="btn btn-gold btn-block" data-again>Play again</button>`;
-    $('[data-x]', ov).addEventListener('click', () => ov.remove());
-    $('[data-again]', ov).addEventListener('click', () => { ov.remove(); foreheadFlicks(movies); });
+    $('[data-x]', ov).addEventListener('click', close);
+    $('[data-again]', ov).addEventListener('click', () => { close(); foreheadFlicks(movies); });
   };
   const show = () => {
     if (i >= deck.length) return end();
@@ -571,22 +599,56 @@ function foreheadFlicks(movies) {
       <div class="ov-top"><button class="back" data-x>✕ Quit</button><span class="ov-time">${left}</span><span class="pill gold">${score} pts</span></div>
       <div class="ov-card"><div class="ov-title">${esc(deck[i].title)}</div></div>
       <div class="ov-btns"><button class="btn btn-ghost" data-pass>Pass</button><button class="btn btn-good" data-ok>Got it!</button></div>`;
-    $('[data-x]', ov).addEventListener('click', () => { clearInterval(timer); ov.remove(); });
-    $('[data-ok]', ov).addEventListener('click', () => { score++; results.push({ title: deck[i].title, ok: true }); i++; show(); });
-    $('[data-pass]', ov).addEventListener('click', () => { results.push({ title: deck[i].title, ok: false }); i++; show(); });
+    $('[data-x]', ov).addEventListener('click', close);
+    $('[data-ok]', ov).addEventListener('click', () => answer(true));
+    $('[data-pass]', ov).addEventListener('click', () => answer(false));
   };
-  ov.innerHTML = `
-    <div class="ov-top"><button class="back" data-x>✕ Close</button><span></span></div>
-    <div class="ov-card"><div class="stack"><div class="ov-title">Forehead Flicks</div>
-      <p>Put the phone on your forehead, screen facing out.<br>Everyone else acts out the movie. No saying the title!</p></div></div>
-    <button class="btn btn-gold btn-block" data-start>Start — 60 seconds</button>`;
-  $('[data-x]', ov).addEventListener('click', () => ov.remove());
-  $('[data-start]', ov).addEventListener('click', () => {
+
+  const begin = () => {
+    phase = 'play'; armed = false;
     show();
     timer = setInterval(() => {
       left--;
       const t = $('.ov-time', ov); if (t) t.textContent = left;
       if (left <= 0) end();
+    }, 1000);
+  };
+
+  ov.innerHTML = `
+    <div class="ov-top"><button class="back" data-x>✕ Close</button><span></span></div>
+    <div class="ov-card"><div class="stack"><div class="ov-title">Forehead Flicks</div>
+      <p>Turn your phone sideways and put it on your forehead, screen facing out.<br>Everyone else acts out the movie. No saying the title!</p>
+      <p class="muted">Tilt down = got it 👇 &nbsp; Tilt up = pass 👆</p>
+      <p class="ff-rotate">📱↻ Turn your phone sideways</p></div></div>
+    <button class="btn btn-gold btn-block" data-start>Start — 60 seconds</button>`;
+  $('[data-x]', ov).addEventListener('click', close);
+  $('[data-start]', ov).addEventListener('click', async () => {
+    // iPhone asks permission for motion; it must be asked right when you tap.
+    // We listen either way — phones that don't need permission just start sending.
+    window.addEventListener('devicemotion', onMotion);
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        await DeviceMotionEvent.requestPermission();
+      }
+    } catch { /* buttons still work */ }
+
+    // Get-ready countdown: time to put the phone on your forehead.
+    let n = 3;
+    const draw = () => {
+      ov.innerHTML = `
+        <div class="ov-top"><button class="back" data-x>✕ Close</button><span></span></div>
+        <div class="ov-card"><div class="stack"><div class="ov-title">${n}</div><p>Phone on your forehead!</p></div></div>`;
+      $('[data-x]', ov).addEventListener('click', close);
+    };
+    draw();
+    // Learn which way is "face up" from the first reading (you're looking at the screen).
+    setTimeout(() => {
+      if (lastZ != null && Math.abs(lastZ) > 2) faceUpSign = lastZ > 0 ? 1 : -1;
+      else faceUpSign = /iPhone|iPad|iPod/.test(navigator.userAgent) ? -1 : 1;
+    }, 250);
+    readyTimer = setInterval(() => {
+      n--;
+      if (n <= 0) { clearInterval(readyTimer); begin(); } else draw();
     }, 1000);
   });
 }

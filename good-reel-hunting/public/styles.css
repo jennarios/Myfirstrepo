@@ -320,6 +320,16 @@ body[data-stage="previews"] .stage-label { animation: blink 1s steps(2) infinite
 .overlay .ov-title { font-family: var(--font-num); font-size: clamp(2.6rem, 13vw, 5rem); line-height: 1; letter-spacing: .03em; color: var(--bulb); text-shadow: 0 0 22px rgba(255, 200, 100, .45); }
 .overlay .ov-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .overlay .ov-btns .btn { min-height: 80px; font-size: 1.2rem; border-radius: 16px; }
+.ff { transition: background-color .15s; }
+.ff.ff-good { background: #1f5c2e; }
+.ff.ff-pass { background: #5c1f24; }
+.ff-rotate { display: none; color: var(--gold-soft); font-weight: 600; }
+@media (orientation: portrait) { .ff-rotate { display: block; } }
+@media (orientation: landscape) and (max-height: 500px) {
+  .overlay .ov-btns .btn { min-height: 56px; }
+  .overlay .ov-title { font-size: clamp(3rem, 19vh, 6.5rem); line-height: .95; }
+  .overlay .ov-card { margin: 6px 0; }
+}
 .btn-good { background: #2f8a45; color: #fff; box-shadow: 0 4px 0 #18512a; }
 
 /* ---------- Toast ---------- */

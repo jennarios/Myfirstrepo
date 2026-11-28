@@ -7,11 +7,13 @@ import { local } from '../api';
 import { fmtDay, fmtTime } from '../format';
 import { t, fonts } from '../theme';
 
-export default function HomeScreen({ nav }) {
+export default function HomeScreen({ nav, focused }) {
   const [nights, setNights] = useState([]);
+  // Refresh the list whenever you come back to this screen.
   useEffect(() => {
+    if (!focused) return;
     local.nights().then((all) => setNights(Object.entries(all).sort((a, b) => (b[1].startAt || 0) - (a[1].startAt || 0))));
-  }, []);
+  }, [focused]);
   return (
     <Screen>
       <Logo />
