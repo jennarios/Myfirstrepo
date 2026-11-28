@@ -544,12 +544,12 @@ function FamilyPanel({ v, act }) {
         <Card>
           <H3>HOST SETTINGS</H3>
           <P small muted>Services: {v.settings.services.join(', ') || 'none'}{'\n'}Paid movies: {v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}{'\n'}Highest rating: {v.settings.maxRating}</P>
-          <P small muted>Testing it out? Skip ahead:</P>
+          <P small muted>The movie is revealed automatically at showtime. Everyone here early? You can start sooner:</P>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button style={{ flex: 1 }} small kind="ghost" title="Open doors now" disabled={v.stage !== 'planning'}
-              onPress={() => confirmAsk('Open doors now?', 'This locks everyone\'s picks.', () => act('host', { op: 'openDoors' }))} />
-            <Button style={{ flex: 1 }} small kind="red" title="Start movie now" disabled={v.stage === 'showtime'}
-              onPress={() => confirmAsk('Start the movie now?', 'This reveals the movie to everyone.', () => act('host', { op: 'startNow' }))} />
+            <Button style={{ flex: 1 }} small kind="ghost" title="Open doors early" disabled={v.stage !== 'planning'}
+              onPress={() => confirmAsk('Open doors early?', 'This locks everyone\'s picks and starts the clues.', () => act('host', { op: 'openDoors' }))} />
+            <Button style={{ flex: 1 }} small kind="red" title="Reveal movie now" disabled={v.stage === 'showtime'}
+              onPress={() => confirmAsk('Reveal the movie now?', 'This reveals the movie to everyone right away.', () => act('host', { op: 'startNow' }))} />
           </View>
         </Card>
       ) : <P small muted center>Hosted by {v.hostName}</P>}

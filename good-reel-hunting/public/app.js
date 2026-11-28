@@ -569,10 +569,10 @@ function renderNight(id) {
           <div class="card stack">
             <h3>Host settings</h3>
             <p class="small muted">Services: ${esc(v.settings.services.join(', ') || 'none')}<br>Paid movies: ${v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}<br>Highest rating: ${esc(v.settings.maxRating)}</p>
-            <p class="small muted">Testing it out? Skip ahead:</p>
+            <p class="small muted">The movie is revealed automatically at showtime. Everyone here early? You can start sooner:</p>
             <div class="row">
-              <button class="btn btn-ghost btn-small grow" data-host="openDoors" ${v.stage !== 'planning' ? 'disabled' : ''}>Open doors now</button>
-              <button class="btn btn-red btn-small grow" data-host="startNow" ${v.stage === 'showtime' ? 'disabled' : ''}>Start movie now</button>
+              <button class="btn btn-ghost btn-small grow" data-host="openDoors" ${v.stage !== 'planning' ? 'disabled' : ''}>Open doors early</button>
+              <button class="btn btn-red btn-small grow" data-host="startNow" ${v.stage === 'showtime' ? 'disabled' : ''}>Reveal movie now</button>
             </div>
           </div>` : `<p class="center muted small">Hosted by ${esc(v.hostName)}</p>`}
       </div>`;
@@ -583,7 +583,7 @@ function renderNight(id) {
       else { try { await navigator.clipboard.writeText(`${text} ${link}`); toast('Invite copied — paste it in a text!'); } catch { toast(link); } }
     });
     $$('[data-host]', panel).forEach((b) => b.addEventListener('click', () => {
-      const msg = b.dataset.host === 'openDoors' ? 'Lock the picks and open doors now?' : 'Reveal the movie right now?';
+      const msg = b.dataset.host === 'openDoors' ? 'Open doors early? This locks everyone\'s picks and starts the clues.' : 'Reveal the movie to everyone right now?';
       if (confirm(msg)) act('host', { op: b.dataset.host });
     }));
   }
