@@ -35,8 +35,8 @@ export function Marquee({ children, style, fast = false }) {
   }, [fast]);
   return (
     <View style={[s.marqueeOuter, style]} onLayout={(e) => setSize(e.nativeEvent.layout)}>
-      <LinearGradient colors={[t.redBright, t.red, t.redDeep]} style={StyleSheet.absoluteFill} />
-      {size && bulbPositions(size.width - 8, size.height - 8).map(([x, y], i) => {
+      <LinearGradient colors={t.marquee} start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }} style={StyleSheet.absoluteFill} />
+      {t.bulbs && size && bulbPositions(size.width - 8, size.height - 8).map(([x, y], i) => {
         const lit = (i + phase) % 2 === 0;
         return <View key={i} style={[s.bulb, { left: x - BULB / 2, top: y - BULB / 2 }, lit ? s.bulbOn : s.bulbOff]} />;
       })}
@@ -92,7 +92,7 @@ export function Field({ label, style, ...props }) {
   return (
     <View style={style}>
       {label ? <Text style={s.label}>{label}</Text> : null}
-      <TextInput placeholderTextColor="#8a7760" style={s.input} {...props} />
+      <TextInput placeholderTextColor={t.placeholder} style={s.input} {...props} />
     </View>
   );
 }
@@ -174,8 +174,9 @@ export function ToastHost() {
   );
 }
 
-export const s = StyleSheet.create({
-  marqueeOuter: { borderRadius: 18, borderWidth: 4, borderColor: t.gold, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 10 },
+// Styles are rebuilt whenever the theme changes (see rebuildStyles).
+const buildStyles = () => StyleSheet.create({
+  marqueeOuter: { borderRadius: 18, borderWidth: 4, borderColor: t.marqueeBorder, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 10 },
   marqueeInner: { paddingVertical: 32, paddingHorizontal: 28, alignItems: 'center' },
   bulb: { position: 'absolute', width: BULB, height: BULB, borderRadius: BULB / 2 },
   bulbOn: { backgroundColor: t.bulb, borderWidth: 1.5, borderColor: t.bulbGlow, shadowColor: t.bulbGlow, shadowOpacity: 1, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } },
@@ -198,11 +199,11 @@ export const s = StyleSheet.create({
   btnGood: { backgroundColor: '#2f8a45', borderBottomWidth: 4, borderBottomColor: '#18512a' },
 
   card: { backgroundColor: t.panel, borderWidth: 1, borderColor: t.line, borderRadius: 14, padding: 18, gap: 12 },
-  ticket: { backgroundColor: t.ink, borderRadius: 10, paddingVertical: 18, paddingHorizontal: 22, overflow: 'hidden' },
+  ticket: { backgroundColor: t.ticketBg, borderRadius: 10, paddingVertical: 18, paddingHorizontal: 22, overflow: 'hidden' },
   notch: { position: 'absolute', top: '50%', marginTop: -10, width: 20, height: 20, borderRadius: 10, backgroundColor: t.bg },
-  ticketKicker: { fontFamily: fonts.num, fontSize: 17, letterSpacing: 3, color: t.red },
-  ticketBig: { fontFamily: fonts.num, fontSize: 42, letterSpacing: 4, color: t.onInk, lineHeight: 46 },
-  ticketText: { fontFamily: fonts.body, fontSize: 16, color: t.onInk },
+  ticketKicker: { fontFamily: fonts.num, fontSize: 17, letterSpacing: 3, color: t.ticketKicker },
+  ticketBig: { fontFamily: fonts.num, fontSize: 42, letterSpacing: 4, color: t.ticketFg, lineHeight: 46 },
+  ticketText: { fontFamily: fonts.body, fontSize: 16, color: t.ticketFg },
   notice: { borderLeftWidth: 4, borderLeftColor: t.gold, backgroundColor: 'rgba(244,182,63,0.08)', padding: 14, borderTopRightRadius: 10, borderBottomRightRadius: 10 },
 
   input: { backgroundColor: t.bg2, borderWidth: 1.5, borderColor: t.line, color: t.ink, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, fontFamily: fonts.bodyMed, fontSize: 16, minHeight: 50 },
@@ -225,6 +226,9 @@ export const s = StyleSheet.create({
   badge: { position: 'absolute', top: 6, right: 6, backgroundColor: t.gold, borderRadius: 99, paddingHorizontal: 6, paddingVertical: 2, zIndex: 2 },
   badgeText: { fontFamily: fonts.bodyBold, fontSize: 10, color: t.onGold },
 
-  toast: { position: 'absolute', left: 24, right: 24, bottom: 110, backgroundColor: t.ink, borderRadius: 12, padding: 14, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 16, elevation: 12 },
-  toastText: { fontFamily: fonts.bodySemi, fontSize: 15, color: t.onInk, textAlign: 'center' },
+  toast: { position: 'absolute', left: 24, right: 24, bottom: 110, backgroundColor: t.ticketBg, borderRadius: 12, padding: 14, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 16, elevation: 12 },
+  toastText: { fontFamily: fonts.bodySemi, fontSize: 15, color: t.ticketFg, textAlign: 'center' },
 });
+
+export let s = buildStyles();
+export function rebuildStyles() { s = buildStyles(); }

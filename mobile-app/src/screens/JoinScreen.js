@@ -31,7 +31,7 @@ export default function JoinScreen({ nav, params }) {
             autoCapitalize="characters"
             autoCorrect={false}
             placeholder="ABC123"
-            placeholderTextColor="#5c4a3a"
+            placeholderTextColor={t.placeholder}
             style={{ backgroundColor: t.bg2, borderWidth: 1.5, borderColor: t.line, borderRadius: 10, color: t.ink, fontFamily: 'BebasNeue_400Regular', fontSize: 36, letterSpacing: 10, textAlign: 'center', paddingVertical: 8 }}
           />
         </View>

@@ -10,8 +10,13 @@ import { WorkSans_400Regular } from '@expo-google-fonts/work-sans/400Regular';
 import { WorkSans_500Medium } from '@expo-google-fonts/work-sans/500Medium';
 import { WorkSans_600SemiBold } from '@expo-google-fonts/work-sans/600SemiBold';
 import { WorkSans_700Bold } from '@expo-google-fonts/work-sans/700Bold';
-import { t } from './src/theme';
-import { ToastHost } from './src/components';
+import { VT323_400Regular } from '@expo-google-fonts/vt323/400Regular';
+import { Jost_400Regular } from '@expo-google-fonts/jost/400Regular';
+import { Jost_500Medium } from '@expo-google-fonts/jost/500Medium';
+import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold';
+import { CormorantGaramond_600SemiBold_Italic } from '@expo-google-fonts/cormorant-garamond/600SemiBold_Italic';
+import { t, applyTheme } from './src/theme';
+import { ToastHost, rebuildStyles } from './src/components';
 import HomeScreen from './src/screens/HomeScreen';
 import HostScreen from './src/screens/HostScreen';
 import JoinScreen from './src/screens/JoinScreen';
@@ -24,8 +29,15 @@ const ForeheadScreen = ({ nav, params }) => <ForeheadFlicks movies={params.movie
 const SCREENS = { home: HomeScreen, host: HostScreen, join: JoinScreen, night: NightScreen, forehead: ForeheadScreen };
 
 export default function App() {
-  const [fontsLoaded] = useFonts({ Limelight_400Regular, BebasNeue_400Regular, WorkSans_400Regular, WorkSans_500Medium, WorkSans_600SemiBold, WorkSans_700Bold });
+  const [fontsLoaded] = useFonts({ Limelight_400Regular, BebasNeue_400Regular, WorkSans_400Regular, WorkSans_500Medium, WorkSans_600SemiBold, WorkSans_700Bold, VT323_400Regular, Jost_400Regular, Jost_500Medium, Jost_600SemiBold, CormorantGaramond_600SemiBold_Italic });
   const [stack, setStack] = useState([{ name: 'home', params: {} }]);
+  // Changing theme redraws every screen (they keep their place in the stack).
+  const [themeVersion, setThemeVersion] = useState(0);
+  const setTheme = useCallback((name) => {
+    if (applyTheme(name)) { rebuildStyles(); setThemeVersion((x) => x + 1); }
+  }, []);
+  const topName = stack[stack.length - 1].name;
+  useEffect(() => { if (topName === 'home' || topName === 'host' || topName === 'join') setTheme('marquee'); }, [topName, setTheme]);
 
   // Reminders: show them, and open the right movie night when one is tapped.
   useEffect(() => {
@@ -44,6 +56,7 @@ export default function App() {
     home: () => setStack([{ name: 'home', params: {} }]),
     back: () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st)),
     canGoBack: stack.length > 1,
+    setTheme,
   };
 
   const onBack = useCallback(() => {
@@ -59,13 +72,13 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <View style={styles.root}>
-        <StatusBar style="light" />
+        <StatusBar style={t.statusBar} />
         {/* Screens underneath stay mounted (hidden), so going back keeps your place. */}
         {fontsLoaded ? stack.map((entry, i) => {
           const Screen = SCREENS[entry.name];
           const isTop = i === stack.length - 1;
           return (
-            <View key={`${i}-${entry.name}`} style={[StyleSheet.absoluteFill, !isTop && { display: 'none' }]}>
+            <View key={`${i}-${entry.name}-${themeVersion}`} style={[StyleSheet.absoluteFill, !isTop && { display: 'none' }]}>
               <Screen nav={nav} params={entry.params} focused={isTop} />
             </View>
           );
@@ -76,4 +89,4 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: t.bg } });
+const styles = { get root() { return { flex: 1, backgroundColor: t.bg }; } };

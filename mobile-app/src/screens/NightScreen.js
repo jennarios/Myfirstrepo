@@ -7,7 +7,7 @@ import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poste
 import { api, local, API_URL } from '../api';
 import { askPermission, scheduleReminders, remindersOn, setRemindersOn, cancelReminders } from '../notifications';
 import { fmtDay, fmtTime, pad, metaLine, money, moneyWords } from '../format';
-import { t, fonts } from '../theme';
+import { t, fonts, copy, THEME_LIST } from '../theme';
 
 const TABS = [
   { id: 'movie', ic: '🎬', label: 'Movie' },
@@ -53,6 +53,7 @@ export default function NightScreen({ nav, params }) {
       if (nv.stage === 'showtime') buzz.success(); else buzz.medium();
     }
     lastStage.current = nv.stage;
+    nav.setTheme?.(nv.theme);
     setV(nv);
     // (Re)schedule reminders when anything they mention changes.
     const key = JSON.stringify([nv.arriveAt, nv.startAt, nv.title, nv.stage, nv.myPick?.id, (nv.snacks || []).filter((x) => x.mine).map((x) => x.name)]);
@@ -128,13 +129,13 @@ export default function NightScreen({ nav, params }) {
         <Panel {...ctx} />
       </Screen>
       <FinalCountdown v={v} now={serverNow} />
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: 'rgba(18,13,11,0.97)', borderTopWidth: 1, borderColor: t.line, paddingTop: 6, paddingBottom: insets.bottom + 6, paddingHorizontal: 6 }}>
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: t.tabBar, borderTopWidth: 1, borderColor: t.line, paddingTop: 6, paddingBottom: insets.bottom + 6, paddingHorizontal: 6 }}>
         {tabs.map((x) => {
           const on = x.id === tab;
           return (
             <Pressable key={x.id} accessibilityRole="tab" accessibilityState={{ selected: on }}
               onPress={() => { buzz.tap(); setTab(x.id); scrollRef.current?.scrollTo({ y: 0, animated: false }); }}
-              style={{ flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 10, backgroundColor: on ? 'rgba(244,182,63,0.1)' : 'transparent' }}>
+              style={{ flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 10, backgroundColor: on ? t.tabOn : 'transparent' }}>
               <Text style={{ fontSize: 20, opacity: on ? 1 : 0.55 }}>{x.ic}</Text>
               <Text style={{ fontFamily: fonts.bodySemi, fontSize: 10, letterSpacing: 0.5, color: on ? t.goldSoft : t.muted, textAlign: 'center' }} numberOfLines={1}>{x.label.toUpperCase()}</Text>
             </Pressable>
@@ -160,15 +161,36 @@ function FinalCountdown({ v, now }) {
   if (!n) return null;
   const size = Math.min(width * 0.8, height * 0.55, 480);
   return (
-    <View accessibilityRole="timer" accessibilityLabel={`${n}`} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, backgroundColor: '#1a1513', alignItems: 'center', justifyContent: 'center', gap: 26 }}>
-      <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 10, borderColor: t.ink, backgroundColor: '#6b625a', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+    <View accessibilityRole="timer" accessibilityLabel={`${n}`} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, backgroundColor: t.leaderBg, alignItems: 'center', justifyContent: 'center', gap: 26 }}>
+      <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 10, borderColor: t.ink, backgroundColor: t.leaderRing, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
         <View style={{ position: 'absolute', width: 4, height: '100%', backgroundColor: t.ink, opacity: 0.6 }} />
         <View style={{ position: 'absolute', height: 4, width: '100%', backgroundColor: t.ink, opacity: 0.6 }} />
         <View style={{ position: 'absolute', width: size * 0.72, height: size * 0.72, borderRadius: size, borderWidth: 4, borderColor: t.ink, opacity: 0.6 }} />
         <Animated.Text style={{ fontFamily: fonts.num, fontSize: size * 0.62, lineHeight: size * 0.7, color: '#fff', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 24, textShadowOffset: { width: 0, height: 0 },
           transform: [{ scale: pulse.interpolate({ inputRange: [0, 0.25, 1], outputRange: [1.25, 1, 0.96] }) }] }}>{n}</Animated.Text>
       </View>
-      <Text style={{ fontFamily: fonts.display, fontSize: 30, color: t.bulb, textShadowColor: 'rgba(255,200,100,0.5)', textShadowRadius: 16, textShadowOffset: { width: 0, height: 0 } }}>The movie is…</Text>
+      <Text style={{ fontFamily: fonts.display, fontSize: 30, color: t.statusBar === 'dark' ? t.redDeep : t.bulb, textShadowColor: t.glow, textShadowRadius: 16, textShadowOffset: { width: 0, height: 0 } }}>{copy.reveal}</Text>
+    </View>
+  );
+}
+
+// ---------- Theme picker (host) ----------
+export function ThemePicker({ value, onChange }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+      {THEME_LIST.map((th) => {
+        const on = th.id === value;
+        return (
+          <Pressable key={th.id} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => { buzz.tap(); onChange(th.id); }}
+            style={{ width: '47%', flexGrow: 1, padding: 12, borderRadius: 12, borderWidth: on ? 2.5 : 1.5, borderColor: on ? t.gold : t.line, backgroundColor: t.bg2, gap: 3 }}>
+            <View style={{ flexDirection: 'row', gap: 4, marginBottom: 4 }}>
+              {th.swatch.map((c) => <View key={c} style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: c, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' }} />)}
+            </View>
+            <Text style={{ fontFamily: fonts.bodyBold, color: t.ink, fontSize: 15 }}>{th.name}</Text>
+            <Text style={{ fontFamily: fonts.body, color: t.muted, fontSize: 12 }}>{th.desc}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -182,26 +204,26 @@ function Hero({ v, st, now }) {
   const hh = Math.floor(diff / 36e5); diff -= hh * 36e5;
   const mm = Math.floor(diff / 6e4); diff -= mm * 6e4;
   const ss = Math.floor(diff / 1e3);
-  const labels = { planning: 'COMING SOON', seating: 'NOW SEATING', previews: 'PREVIEWS', showtime: 'NOW SHOWING' };
+  const labels = copy.labels;
   const countLabel = { planning: 'DOORS OPEN IN', seating: 'SHOWTIME IN', previews: 'FIND YOUR SEAT! SHOWTIME IN' }[st];
   const idx = ['planning', 'seating', 'previews', 'showtime'].indexOf(st);
   const unit = (n, l) => (
-    <View key={l} style={{ backgroundColor: '#140808', borderRadius: 8, paddingTop: 6, paddingBottom: 4, minWidth: 62, alignItems: 'center' }}>
+    <View key={l} style={{ backgroundColor: t.clockBg, borderRadius: 8, paddingTop: 6, paddingBottom: 4, minWidth: 62, alignItems: 'center' }}>
       <Text style={{ fontFamily: fonts.num, fontSize: 50, lineHeight: 52, color: accent, textShadowColor: accent, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } }}>{n}</Text>
       <Text style={{ fontFamily: fonts.bodySemi, fontSize: 10, letterSpacing: 1.5, color: t.muted }}>{l}</Text>
     </View>
   );
   return (
     <Marquee fast={st === 'previews'}>
-      <View style={{ backgroundColor: st === 'previews' && Math.floor(now / 1000) % 2 ? accent : t.ink, borderRadius: 3, paddingHorizontal: 14, paddingTop: 3 }}>
-        <Text style={{ fontFamily: fonts.num, fontSize: 18, letterSpacing: 6, color: t.redDeep }}>{labels[st]}</Text>
+      <View style={{ backgroundColor: st === 'previews' && Math.floor(now / 1000) % 2 ? accent : t.labelBg, borderRadius: 3, paddingHorizontal: 14, paddingTop: 3 }}>
+        <Text style={{ fontFamily: fonts.num, fontSize: 18, letterSpacing: 6, color: t.labelFg }}>{labels[st]}</Text>
       </View>
-      <Text style={{ fontFamily: fonts.display, fontSize: 28, color: t.bulb, textAlign: 'center', marginTop: 12, textShadowColor: 'rgba(255,200,100,0.5)', textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } }}>{v.title}</Text>
+      <Text style={{ fontFamily: fonts.display, fontSize: 28, color: t.bulb, textAlign: 'center', marginTop: 12, textShadowColor: t.glow, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } }}>{v.title}</Text>
       {st === 'showtime' ? (
-        <Text style={{ fontFamily: fonts.bodySemi, color: t.goldSoft, letterSpacing: 2, fontSize: 13, marginTop: 14, textAlign: 'center' }}>🍿 LIGHTS DOWN — ENJOY THE SHOW 🍿</Text>
+        <Text style={{ fontFamily: fonts.bodySemi, color: (t.heroText || t.goldSoft), letterSpacing: 2, fontSize: 13, marginTop: 14, textAlign: 'center' }}>🍿 LIGHTS DOWN — ENJOY THE SHOW 🍿</Text>
       ) : (
         <>
-          <Text style={{ fontFamily: fonts.bodySemi, color: t.goldSoft, letterSpacing: 2.5, fontSize: 12, marginTop: 14 }}>{countLabel}</Text>
+          <Text style={{ fontFamily: fonts.bodySemi, color: (t.heroText || t.goldSoft), letterSpacing: 2.5, fontSize: 12, marginTop: 14 }}>{countLabel}</Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
             {dd ? unit(dd, 'DAYS') : null}
             {unit(pad(hh), 'HRS')}{unit(pad(mm), 'MIN')}{unit(pad(ss), 'SEC')}
@@ -209,12 +231,12 @@ function Hero({ v, st, now }) {
         </>
       )}
       <Text style={{ fontFamily: fonts.body, color: t.ink, fontSize: 14, marginTop: 14, textAlign: 'center' }}>
-        {fmtDay(v.startAt)} · Arrive by <Text style={{ color: t.goldSoft, fontFamily: fonts.bodyBold }}>{fmtTime(v.arriveAt)}</Text> · Movie at <Text style={{ color: t.goldSoft, fontFamily: fonts.bodyBold }}>{fmtTime(v.startAt)}</Text>
+        {fmtDay(v.startAt)} · Arrive by <Text style={{ color: (t.heroText || t.goldSoft), fontFamily: fonts.bodyBold }}>{fmtTime(v.arriveAt)}</Text> · Movie at <Text style={{ color: (t.heroText || t.goldSoft), fontFamily: fonts.bodyBold }}>{fmtTime(v.startAt)}</Text>
       </Text>
       <View style={{ flexDirection: 'row', marginTop: 16, alignSelf: 'stretch' }}>
         {['Planning', 'Doors open', 'Previews', 'Showtime'].map((l, i) => (
           <View key={l} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
-            <View style={[{ width: 13, height: 13, borderRadius: 7, borderWidth: 2, borderColor: '#2a0507' }, i <= idx ? { backgroundColor: t.bulb, shadowColor: t.bulbGlow, shadowOpacity: 1, shadowRadius: 6 } : { backgroundColor: t.bulbOff }]} />
+            <View style={[{ width: 13, height: 13, borderRadius: 7, borderWidth: 2, borderColor: t.dotEdge }, i <= idx ? { backgroundColor: t.bulb, shadowColor: t.bulbGlow, shadowOpacity: 1, shadowRadius: 6 } : { backgroundColor: t.bulbOff }]} />
             <Text style={{ fontFamily: fonts.bodySemi, fontSize: 9, letterSpacing: 0.8, color: i <= idx ? t.ink : t.muted }}>{l.toUpperCase()}</Text>
           </View>
         ))}
@@ -431,7 +453,7 @@ function RevealPanel({ v }) {
   const half = w / 2 + 2;
   const stripes = (
     <View style={{ flex: 1, flexDirection: 'row' }}>
-      {Array.from({ length: 14 }, (_, i) => <View key={i} style={{ flex: 1, backgroundColor: ['#7a0c12', '#a8141c', '#5e080c'][i % 3] }} />)}
+      {Array.from({ length: 14 }, (_, i) => <View key={i} style={{ flex: 1, backgroundColor: t.curtain[i % 3] }} />)}
     </View>
   );
   return (
@@ -608,6 +630,8 @@ function FamilyPanel({ v, act, rescheduleReminders }) {
         <Card>
           <H3>HOST SETTINGS</H3>
           <P small muted>Services: {v.settings.services.join(', ') || 'none'}{'\n'}Paid movies: {v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}{'\n'}Highest rating: {v.settings.maxRating}</P>
+          <P small muted>Theme (everyone sees it):</P>
+          <ThemePicker value={v.theme} onChange={(id) => act('host', { op: 'setTheme', theme: id })} />
           <P small muted>The movie is revealed automatically at showtime. Everyone here early? You can start sooner:</P>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button style={{ flex: 1 }} small kind="ghost" title="Open doors early" disabled={v.stage !== 'planning'}
