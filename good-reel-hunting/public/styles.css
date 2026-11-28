@@ -1,4 +1,4 @@
-/* ReelNight — styles
+/* Good Reel Hunting — styles
    Themes are just sets of CSS variables. To add a director theme later,
    copy the [data-theme="marquee"] block, rename it, and change the values. */
 
@@ -108,12 +108,14 @@ body[data-stage="previews"] .marquee::after { animation-duration: .35s; }
 .logo { text-align: center; }
 .logo .word {
   font-family: var(--font-display);
-  font-size: clamp(2.6rem, 13vw, 4rem);
+  font-size: clamp(2.3rem, 11.5vw, 3.6rem);
   line-height: 1;
   color: var(--bulb);
   text-shadow: 0 0 6px rgba(255, 220, 140, .9), 0 0 22px rgba(255, 170, 60, .6), 0 3px 0 #5a0a0e;
   letter-spacing: .04em;
 }
+.logo .word span { display: block; }
+.logo .word .w1 { font-size: .62em; letter-spacing: .12em; }
 .logo .tag {
   display: inline-block;
   margin-top: 10px;

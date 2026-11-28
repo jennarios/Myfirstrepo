@@ -1,4 +1,4 @@
-# 🎬 ReelNight (working name)
+# 🎬 Good Reel Hunting
 
 Family movie night, made into an event.
 
@@ -20,7 +20,7 @@ The host can turn snacks, board games and party games on or off.
 Requires [Node.js](https://nodejs.org) 18 or newer. There's nothing to install.
 
 ```bash
-cd reelnight
+cd good-reel-hunting
 npm start
 ```
 

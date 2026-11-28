@@ -1,3 +1,3 @@
 # Myfirstrepo
 
-Home of **ReelNight**, a family movie night app. See [`reelnight/`](reelnight/README.md).
+Home of **Good Reel Hunting**, a family movie night app. See [`good-reel-hunting/`](good-reel-hunting/README.md).

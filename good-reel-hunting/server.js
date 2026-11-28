@@ -1,4 +1,4 @@
-// ReelNight prototype server — no dependencies, just Node.js.
+// Good Reel Hunting prototype server — no dependencies, just Node.js.
 // Run with: node server.js   (then open http://localhost:3000)
 
 const http = require('http');
@@ -355,4 +355,4 @@ const server = http.createServer((req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`🎬 ReelNight running at http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`🎬 Good Reel Hunting running at http://localhost:${PORT}`));

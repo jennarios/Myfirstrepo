@@ -1,4 +1,4 @@
-// ReelNight — front end (plain JavaScript, no build step)
+// Good Reel Hunting — front end (plain JavaScript, no build step)
 
 const app = document.getElementById('app');
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -72,7 +72,7 @@ window.addEventListener('hashchange', route);
 
 const logo = (tag = 'Family Movie Night') => `
   <header class="marquee logo">
-    <h1 class="word">ReelNight</h1>
+    <h1 class="word"><span class="w1">Good Reel</span><span class="w2">Hunting</span></h1>
     <div class="tag">${esc(tag)}</div>
   </header>`;
 
@@ -530,8 +530,8 @@ function renderNight(id) {
       </div>`;
     $('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); toast('Link copied!'); } catch { toast(link); } });
     $('#share').addEventListener('click', async () => {
-      const text = `You're invited to ${v.title}! Arrive by ${fmtTime(v.arriveAt)} on ${fmtDay(v.startAt)}. Join on ReelNight with code ${v.code}:`;
-      if (navigator.share) { try { await navigator.share({ title: 'ReelNight invite', text, url: link }); } catch { /* cancelled */ } }
+      const text = `You're invited to ${v.title}! Arrive by ${fmtTime(v.arriveAt)} on ${fmtDay(v.startAt)}. Join on Good Reel Hunting with code ${v.code}:`;
+      if (navigator.share) { try { await navigator.share({ title: 'Good Reel Hunting invite', text, url: link }); } catch { /* cancelled */ } }
       else { try { await navigator.clipboard.writeText(`${text} ${link}`); toast('Invite copied — paste it in a text!'); } catch { toast(link); } }
     });
     $$('[data-host]', panel).forEach((b) => b.addEventListener('click', () => {
