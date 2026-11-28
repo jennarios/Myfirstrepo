@@ -63,6 +63,7 @@ On the free plan the app sleeps after ~15 min of no visitors; the next visit tak
 ## Ideas queued up
 
 - Director themes (styles are CSS variables, so a new theme is one block in `styles.css`)
+- **TAPES** theme: movies as VHS tapes on a shelf, a tape bin for secret picks, a VCR-clock countdown, and a static → ▶ PLAY reveal
 - Pre-show music via Spotify / Apple Music
 - More games, including paid unlocks via the App Store / Google Play
 - Real iPhone/Android apps and push notifications for the countdown
