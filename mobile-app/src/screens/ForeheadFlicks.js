@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Platform } from 'react-native';
+import { View, Text, Platform, ScrollView } from 'react-native';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Accelerometer } from 'expo-sensors';
 import { Button, P, Pill, buzz } from '../components';
@@ -19,6 +20,13 @@ export default function ForeheadFlicks({ movies, onClose }) {
   const [flash, setFlash] = useState(null);
   const ready = useRef(true);
   const answer = useRef(() => {});
+
+  // Turn sideways for the game (phone held landscape on the forehead), upright again when closed.
+  useEffect(() => {
+    if (Platform.OS === 'web') return undefined;
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
+    return () => { ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {}); };
+  }, []);
 
   answer.current = (ok) => {
     if (phase !== 'play' || i >= deck.length) return;
@@ -52,7 +60,7 @@ export default function ForeheadFlicks({ movies, onClose }) {
 
   const score = results.filter((r) => r.ok).length;
   const bg = flash === 'good' ? '#1f5c2e' : flash === 'pass' ? '#5c1f24' : t.bg;
-  const wrap = { flex: 1, backgroundColor: bg, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16, paddingHorizontal: 16 };
+  const wrap = { flex: 1, backgroundColor: bg, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 };
   const big = { fontFamily: fonts.num, fontSize: 64, lineHeight: 64, color: t.bulb, textAlign: 'center', textShadowColor: 'rgba(255,200,100,0.45)', textShadowRadius: 20, textShadowOffset: { width: 0, height: 0 } };
 
   if (phase === 'intro') {
@@ -71,18 +79,18 @@ export default function ForeheadFlicks({ movies, onClose }) {
   if (phase === 'done') {
     return (
       <View style={wrap}>
-        <Text style={[big, { marginTop: 20 }]}>{score} POINT{score === 1 ? '' : 'S'}!</Text>
-        <View style={{ flex: 1, marginTop: 16, gap: 8 }}>
-          {results.slice(-10).map((r, k) => (
+        <Text style={[big, { marginTop: 4 }]}>{score} POINT{score === 1 ? '' : 'S'}!</Text>
+        <ScrollView style={{ flex: 1, marginTop: 12 }} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
+          {results.map((r, k) => (
             <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <Text style={{ flex: 1, fontFamily: fonts.bodyMed, color: t.ink, fontSize: 16 }} numberOfLines={1}>{r.title}</Text>
               <Pill tone={r.ok ? 'good' : undefined}>{r.ok ? 'Got it' : 'Passed'}</Pill>
             </View>
           ))}
-        </View>
-        <View style={{ gap: 10 }}>
-          <Button title="Play again" onPress={() => { setI(0); setResults([]); setLeft(ROUND); setPhase('play'); }} />
-          <Button title="Done" kind="ghost" onPress={onClose} />
+        </ScrollView>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button style={{ flex: 1 }} title="Play again" onPress={() => { setI(0); setResults([]); setLeft(ROUND); setPhase('play'); }} />
+          <Button style={{ flex: 1 }} title="Done" kind="ghost" onPress={onClose} />
         </View>
       </View>
     );
@@ -98,8 +106,8 @@ export default function ForeheadFlicks({ movies, onClose }) {
         <Text style={[big, { fontSize: 72, lineHeight: 72 }]} adjustsFontSizeToFit numberOfLines={4}>{deck[i]?.title.toUpperCase()}</Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Button style={{ flex: 1, minHeight: 76 }} kind="ghost" title="Pass" onPress={() => answer.current(false)} />
-        <Button style={{ flex: 1, minHeight: 76 }} kind="good" title="Got it!" onPress={() => answer.current(true)} />
+        <Button style={{ flex: 1, minHeight: 64 }} kind="ghost" title="Pass" onPress={() => answer.current(false)} />
+        <Button style={{ flex: 1, minHeight: 64 }} kind="good" title="Got it!" onPress={() => answer.current(true)} />
       </View>
     </View>
   );

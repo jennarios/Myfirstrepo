@@ -129,7 +129,7 @@ export default function NightScreen({ nav, params }) {
           );
         })}
       </View>
-      <Modal visible={forehead} animationType="slide" onRequestClose={() => setForehead(false)} supportedOrientations={['portrait']}>
+      <Modal visible={forehead} animationType="slide" onRequestClose={() => setForehead(false)} supportedOrientations={['portrait', 'landscape']}>
         {forehead ? <ForeheadFlicks movies={movies || []} onClose={() => setForehead(false)} /> : null}
       </Modal>
     </View>

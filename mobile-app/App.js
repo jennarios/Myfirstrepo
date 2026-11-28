@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
-import { View, BackHandler, StyleSheet } from 'react-native';
+import { View, BackHandler, StyleSheet, Platform } from 'react-native';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
@@ -21,6 +22,11 @@ const SCREENS = { home: HomeScreen, host: HostScreen, join: JoinScreen, night: N
 export default function App() {
   const [fontsLoaded] = useFonts({ Limelight_400Regular, BebasNeue_400Regular, WorkSans_400Regular, WorkSans_500Medium, WorkSans_600SemiBold, WorkSans_700Bold });
   const [stack, setStack] = useState([{ name: 'home', params: {} }]);
+
+  // The app stays upright; only Forehead Flicks turns sideways.
+  useEffect(() => {
+    if (Platform.OS !== 'web') ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+  }, []);
 
   const nav = {
     push: (name, params = {}) => setStack((st) => [...st, { name, params }]),

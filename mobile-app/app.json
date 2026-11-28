@@ -3,7 +3,7 @@
     "name": "Good Reel Hunting",
     "slug": "good-reel-hunting",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#120d0b",
