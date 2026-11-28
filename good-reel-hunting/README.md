@@ -39,6 +39,8 @@ Open http://localhost:3000. Other phones on the same Wi-Fi can open `http://<thi
 Without `DATABASE_URL` the app saves to `data/db.json` (fine on your own computer, erased on Render's free plan).
 On the free plan the app sleeps after ~15 min of no visitors; the next visit takes ~30–60 s to wake.
 
+**Real movies (TMDB):** in Render → your service → **Environment**, add `TMDB_API_KEY` with your key from themoviedb.org (Settings → API). The app then shows real movies and posters for the host's services, filtered by the host's highest allowed rating. Rental prices are estimated from release date (TMDB has no prices). Without a key, the sample list is used. Before a public/paid launch, TMDB requires a commercial license, and JustWatch's terms for streaming data need checking.
+
 **Add to home screen:** open the web address on a phone → iPhone: Share → *Add to Home Screen*; Android: ⋮ → *Add to Home screen*.
 
 ## How it's built
@@ -47,6 +49,7 @@ On the free plan the app sleeps after ~15 min of no visitors; the next visit tak
 |---|---|
 | Server, rules, and privacy (who sees what) | `server.js` |
 | Saving (Postgres or local file) | `store.js` |
+| Movie data (TMDB or sample list) | `movies.js` |
 | Hosting setup | `../render.yaml` |
 | Sample movie catalog | `data/catalog.js` |
 | App screens | `public/app.js` |
@@ -55,7 +58,8 @@ On the free plan the app sleeps after ~15 min of no visitors; the next visit tak
 
 ## Not real yet (prototype)
 
-- **Movie availability and prices are sample data.** Next step: TMDB "watch providers" for what's on each service, plus Watchmode (or similar) for rental prices.
+- **Rental prices are estimates** (by release date). Exact prices would need a service like Watchmode.
+- **Streaming data is US-only** for now. A public launch should let each host pick their country.
 - **Streaming services can't be signed into.** None of them offer that to outside apps, so the host checks off what they subscribe to instead.
 - **Auto-playing on the TV** isn't possible on most TVs. The reveal gives the host an "Open in …" button instead. Roku remote-launch is a possible future bonus.
 - **No real accounts yet.** Each phone remembers its invite.

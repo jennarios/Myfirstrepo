@@ -41,7 +41,7 @@ export default function HostScreen({ nav }) {
   const firstFri = days.findIndex((d) => d.getDay() === 5 && d.getDate() !== new Date().getDate());
   const [f, setF] = useState({
     hostName: '', title: 'Friday Movie Night', day: Math.max(0, firstFri), arrive: 16 * 60 + 30, start: 18 * 60,
-    services: [], allowPaid: false, priceCap: '5', snacks: true, boardGames: true, games: true, snackIdeas: [...SNACKS],
+    services: [], allowPaid: false, priceCap: '5', maxRating: 'PG-13', snacks: true, boardGames: true, games: true, snackIdeas: [...SNACKS],
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const toggleIn = (k, v) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }));
@@ -60,7 +60,7 @@ export default function HostScreen({ nav }) {
     try {
       const r = await api('/api/nights', {
         hostName: f.hostName, title: f.title, arriveAt, startAt, services: f.services,
-        allowPaid: f.allowPaid, priceCap: f.priceCap,
+        allowPaid: f.allowPaid, priceCap: f.priceCap, maxRating: f.maxRating,
         features: { snacks: f.snacks, boardGames: f.boardGames, games: f.games },
         snackIdeas: f.snacks ? f.snackIdeas : [],
       });
@@ -118,6 +118,14 @@ export default function HostScreen({ nav }) {
             <P small muted>Guests won't see prices — only you will, if a paid movie wins.</P>
           </>
         ) : null}
+      </Card>
+
+      <Card>
+        <H3>Highest rating allowed</H3>
+        <P small muted>Movies rated above this won't show up for anyone.</P>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {['G', 'PG', 'PG-13', 'R'].map((r) => <Chip key={r} label={r} on={f.maxRating === r} onPress={() => set('maxRating', r)} />)}
+        </View>
       </Card>
 
       <Card>

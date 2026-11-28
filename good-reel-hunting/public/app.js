@@ -42,12 +42,18 @@ function posterStyle(mv) {
   const h = hue(mv.id);
   return `--poster-bg: linear-gradient(160deg, hsl(${h} 55% 38%), hsl(${(h + 40) % 360} 60% 16%) 75%)`;
 }
+const metaLine = (mv) => [mv.year, mv.rating, mv.runtime && `${mv.runtime}m`].filter(Boolean).join(' · ');
+const money = (a) => `${a.estimated ? '~' : ''}$${a.price}`;
+const moneyWords = (a) => `${a.estimated ? 'about ' : ''}$${a.price}`;
 function poster(mv, { selected = false, badge = '', big = false, attrs = '' } = {}) {
-  return `<button class="poster${selected ? ' selected' : ''}${big ? ' big' : ''}" style="${posterStyle(mv)}" ${attrs}>
+  // Real poster art when we have it; otherwise a generated card. If the image fails, fall back.
+  const img = mv.poster ? `<img class="p-img" src="${esc(mv.poster)}" alt="" loading="lazy" onerror="this.parentElement.classList.remove('has-img');this.remove()">` : '';
+  return `<button class="poster${selected ? ' selected' : ''}${big ? ' big' : ''}${img ? ' has-img' : ''}" style="${posterStyle(mv)}" ${attrs}>
+    ${img}
     ${badge ? `<span class="p-badge">${esc(badge)}</span>` : ''}
     <span class="p-genre">${esc(mv.genre)}</span>
     <span><span class="p-title">${esc(mv.title)}</span>
-    <span class="p-meta" style="display:block">${mv.year} · ${esc(mv.rating)} · ${mv.runtime}m</span></span>
+    <span class="p-meta" style="display:block">${esc(metaLine(mv))}</span></span>
   </button>`;
 }
 
@@ -139,6 +145,14 @@ function renderHost() {
       </div>
 
       <div class="card stack">
+        <h3>Highest rating allowed</h3>
+        <p class="small muted">Movies rated above this won't show up for anyone.</p>
+        <div class="chips">
+          ${['G', 'PG', 'PG-13', 'R'].map((r) => `<label class="chip"><input type="radio" name="maxRating" value="${r}" ${r === 'PG-13' ? 'checked' : ''}><span>${r}</span></label>`).join('')}
+        </div>
+      </div>
+
+      <div class="card stack">
         <h3>Extras</h3>
         <label class="toggle"><input type="checkbox" name="snacks" checked><span class="sw"></span><span><strong>Snack sign-up</strong><br><span class="small muted">People claim what they'll bring</span></span></label>
         <div id="snackBox" class="stack">
@@ -167,6 +181,7 @@ function renderHost() {
         services: $$('input[name=services]:checked', f).map((i) => i.value),
         allowPaid: f.allowPaid.checked,
         priceCap: ($('input[name=priceCap]:checked', f) || {}).value,
+        maxRating: ($('input[name=maxRating]:checked', f) || {}).value,
         features: { snacks: f.snacks.checked, boardGames: f.boardGames.checked, games: f.games.checked },
         snackIdeas: f.snacks.checked ? $$('input[name=snackIdeas]:checked', f).map((i) => i.value) : [],
       });
@@ -249,10 +264,30 @@ function renderNight(id) {
     try { apply(await api(`/api/nights/${id}/${path}`, { token: S.token, ...body })); return true; }
     catch (err) { toast(err.message, true); return false; }
   }
+  // Movies come from the server (real movie database or sample list), a page at a time.
+  const fetchMovies = (q = '', page = 1) => api(`/api/nights/${id}/movies?token=${encodeURIComponent(S.token)}&q=${encodeURIComponent(q)}&page=${page}`);
   async function movies() {
-    if (!S.movies) S.movies = (await api(`/api/nights/${id}/movies?token=${encodeURIComponent(S.token)}`)).movies;
+    if (!S.movies) S.movies = (await fetchMovies()).movies;
     return S.movies;
   }
+  const known = new Map(); // id -> movie, for anything we've shown
+  const remember = (list) => { list.forEach((m) => known.set(m.id, m)); return list; };
+  let browseSeq = 0;
+  async function loadBrowse(reset) {
+    const seq = ++browseSeq;
+    const page = reset ? 1 : (S.browse?.page || 1) + 1;
+    if (reset) S.browse = { q: S.q, list: null, page: 1, more: false };
+    S.browse.loading = true; drawGrid();
+    try {
+      const r = await fetchMovies(S.q.trim(), page);
+      if (seq !== browseSeq) return;
+      S.browse = { q: S.q, list: [...(reset ? [] : S.browse.list || []), ...remember(r.movies)], page, more: r.more, loading: false };
+    } catch (err) { if (seq === browseSeq) { S.browse.loading = false; toast(err.message, true); } }
+    drawGrid();
+  }
+  let searchTimer;
+  const debounce = (fn) => { clearTimeout(searchTimer); searchTimer = setTimeout(fn, 350); };
+  const credit = () => (S.v?.catalog === 'tmdb' ? '<p class="small muted center credit">Movie data &amp; posters from TMDB · streaming info from JustWatch.<br>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>' : '');
 
   // ----- hero / countdown -----
   function displayStage(v, now) {
@@ -328,22 +363,28 @@ function renderNight(id) {
               <div class="grow"><p class="small muted">Only you can see this. You can change it until doors open at ${fmtTime(v.arriveAt)}.</p>
               <p class="small muted">If someone else picks the same movie, it jumps to the top!</p></div></div>
           </div>` : `<div class="notice">Pick the movie <strong>you</strong> want to watch. Nobody else will see your choice — at showtime the bucket is drawn.</div>`}
-        <input type="search" id="q" placeholder="Search movies…" value="${esc(S.q)}" aria-label="Search movies">
+        <input type="search" id="q" placeholder="Search any movie…" value="${esc(S.q)}" aria-label="Search movies">
         <div class="grid" id="grid"><p class="muted">Loading movies…</p></div>
+        <div id="more"></div>
+        ${credit()}
       </div>`;
-    $('#q').addEventListener('input', (e) => { S.q = e.target.value; drawGrid(); });
-    await movies();
-    drawGrid();
+    $('#q').addEventListener('input', (e) => { S.q = e.target.value; debounce(() => loadBrowse(true)); });
+    if (S.browse?.list && S.browse.q === S.q) drawGrid(); else loadBrowse(true);
   }
   function drawGrid() {
-    const grid = $('#grid'); if (!grid || !S.movies) return;
-    const q = S.q.trim().toLowerCase();
-    const list = S.movies.filter((mv) => !q || mv.title.toLowerCase().includes(q) || mv.genre.toLowerCase().includes(q));
+    const grid = $('#grid'); if (!grid || !S.browse) return;
+    const list = S.browse.list;
+    if (!list) { grid.innerHTML = '<p class="muted">Loading movies…</p>'; return; }
     grid.innerHTML = list.length ? list.map((mv) => {
-      const badge = S.v.isHost && mv.access && mv.access.type !== 'included' ? `$${mv.access.price}` : '';
+      const badge = S.v.isHost && mv.access && mv.access.type !== 'included' ? money(mv.access) : '';
       return poster(mv, { selected: S.v.myPick?.id === mv.id, badge, attrs: `data-pick="${esc(mv.id)}" aria-label="Pick ${esc(mv.title)}"` });
-    }).join('') : '<p class="muted">No movies match that search.</p>';
-    $$('[data-pick]', grid).forEach((b) => b.addEventListener('click', () => openPickSheet(S.movies.find((m) => m.id === b.dataset.pick))));
+    }).join('') : `<p class="muted">${S.q.trim() ? 'No movies you can watch match that search.' : 'No movies found for your services.'}</p>`;
+    $$('[data-pick]', grid).forEach((b) => b.addEventListener('click', () => openPickSheet(known.get(b.dataset.pick))));
+    const more = $('#more');
+    if (more) {
+      more.innerHTML = S.browse.loading && list.length ? '<p class="muted center">Loading…</p>' : S.browse.more ? '<button class="btn btn-ghost btn-block" id="loadMore">Show more movies</button>' : '';
+      $('#loadMore')?.addEventListener('click', () => loadBrowse(false));
+    }
   }
   function openPickSheet(mv) {
     const ov = document.createElement('div');
@@ -352,8 +393,9 @@ function renderNight(id) {
       <div class="ov-top"><button class="back" data-x>✕ Close</button><span></span></div>
       <div style="flex:1;overflow:auto;padding-top:12px" class="stack">
         ${poster(mv, { big: true, attrs: 'tabindex="-1"' })}
+        <div><h2>${esc(mv.title)}</h2><p class="small muted">${esc([metaLine(mv), mv.genre].filter(Boolean).join(' · '))}</p></div>
         <p>${esc(mv.blurb)}</p>
-        ${S.v.isHost && mv.access ? `<p class="small muted">Host-only: ${mv.access.type === 'included' ? `included with ${esc(mv.access.serviceName)}` : `${mv.access.type} for $${mv.access.price} on ${esc(mv.access.serviceName)}`}</p>` : ''}
+        ${S.v.isHost && mv.access ? `<p class="small muted">Host-only: ${mv.access.type === 'included' ? `included with ${mv.access.serviceName ? esc(mv.access.serviceName) : 'your services'}` : `${mv.access.type} for ${moneyWords(mv.access)}${mv.access.serviceName ? ` on ${esc(mv.access.serviceName)}` : ''}`}</p>` : ''}
       </div>
       <button class="btn btn-gold btn-block" data-go>Drop it in the bucket 🎟️</button>`;
     document.body.appendChild(ov);
@@ -368,11 +410,11 @@ function renderNight(id) {
   async function panelGuess() {
     const v = S.v, g = v.guess;
     const host = v.isHost && v.hostInfo ? `
-      <div class="notice"><strong>Host heads-up:</strong> tonight's movie is on <strong>${esc(v.hostInfo.serviceName)}</strong>${v.hostInfo.type !== 'included' ? ` — it's a <strong>${v.hostInfo.type} for $${v.hostInfo.price}</strong>` : ''}. Get that app open on the TV! (We won't tell you which movie.)</div>` : '';
+      <div class="notice"><strong>Host heads-up:</strong> tonight's movie is on <strong>${esc(v.hostInfo.serviceName)}</strong>${v.hostInfo.type !== 'included' ? ` — it's a <strong>${v.hostInfo.type} for ${moneyWords(v.hostInfo)}</strong>` : ''}. Get that app open on the TV! (We won't tell you which movie.)</div>` : '';
     if (!g.available) {
       panel.innerHTML = `<div class="stack">${host}<div class="card stack center"><h3>Nobody picked a movie!</h3>
         ${v.isHost ? '<p class="muted">As the host, choose one for tonight:</p><input type="search" id="q" placeholder="Search movies…"><div class="results" id="res"></div>' : '<p class="muted">The host will choose one.</p>'}</div></div>`;
-      if (v.isHost) { await movies(); wireSearch((mv) => act('host', { op: 'chooseWinner', movieId: mv.id })); }
+      if (v.isHost) wireSearch((mv) => act('host', { op: 'chooseWinner', movieId: mv.id }));
       return;
     }
     const locked = Array.from({ length: g.total - g.clues.length }, (_, i) => `<li class="locked">Unlocks at ${fmtTime(g.clueTimes[g.clues.length + i])}</li>`).join('');
@@ -392,21 +434,27 @@ function renderNight(id) {
         ${leaderboardCard(g.leaderboard)}
       </div>`;
     if (!g.solved && !g.triedThisClue) {
-      await movies();
       wireSearch((mv) => act('guess', { movieId: mv.id }).then((ok) => { if (ok) toast(S.v.guess.solved ? '🎉 Correct!' : 'Not that one…', !S.v.guess.solved); }));
     }
   }
+  // Type-ahead search against the server (used for guessing and for the host's backup pick).
   function wireSearch(onChoose) {
     const q = $('#q'), res = $('#res');
-    const draw = () => {
-      const t = q.value.trim().toLowerCase();
-      const list = t ? S.movies.filter((m) => m.title.toLowerCase().includes(t)).slice(0, 8) : [];
-      res.innerHTML = list.map((m) => `<button data-id="${esc(m.id)}">${esc(m.title)} <span class="muted small">(${m.year})</span></button>`).join('');
+    let seq = 0;
+    const draw = async () => {
+      const t = q.value.trim();
+      const mine = ++seq;
+      if (!t) { res.innerHTML = ''; return; }
+      res.innerHTML = '<p class="small muted">Searching…</p>';
+      let list = [];
+      try { list = remember((await fetchMovies(t)).movies).slice(0, 8); } catch (err) { if (mine === seq) res.innerHTML = `<p class="small muted">${esc(err.message)}</p>`; return; }
+      if (mine !== seq || !res.isConnected) return;
+      res.innerHTML = list.length ? list.map((m) => `<button data-id="${esc(m.id)}">${esc(m.title)} <span class="muted small">${m.year ? `(${m.year})` : ''}</span></button>`).join('') : '<p class="small muted">No matches.</p>';
       $$('button', res).forEach((b) => b.addEventListener('mousedown', (e) => e.preventDefault()));
-      $$('button', res).forEach((b) => b.addEventListener('click', () => { S.q = ''; document.activeElement?.blur(); S.pending = false; onChoose(S.movies.find((m) => m.id === b.dataset.id)); }));
+      $$('button', res).forEach((b) => b.addEventListener('click', () => { S.q = ''; document.activeElement?.blur(); S.pending = false; onChoose(known.get(b.dataset.id)); }));
     };
-    q.addEventListener('input', () => { S.q = q.value; draw(); });
-    draw();
+    q.addEventListener('input', () => { S.q = q.value; debounce(draw); });
+    if (q.value.trim()) draw();
   }
   function leaderboardCard(lb) {
     if (!lb?.length) return '';
@@ -437,7 +485,7 @@ function renderNight(id) {
           <p class="muted">${why}</p>
           <p>${esc(v.winner.blurb)}</p>
           ${v.isHost && v.hostInfo ? `<a class="btn btn-gold btn-block" href="${esc(v.hostInfo.openUrl)}" target="_blank" rel="noopener">▶ Open in ${esc(v.hostInfo.serviceName)}</a>
-            ${v.hostInfo.type !== 'included' ? `<p class="small muted">This one is a ${v.hostInfo.type} for $${v.hostInfo.price}.</p>` : ''}` : ''}
+            ${v.hostInfo.type !== 'included' ? `<p class="small muted">This one is a ${v.hostInfo.type} for ${moneyWords(v.hostInfo)}.</p>` : ''}` : ''}
         </div>
         ${leaderboardCard(v.guess?.leaderboard)}
       </div>`;
@@ -520,7 +568,7 @@ function renderNight(id) {
         ${v.isHost ? `
           <div class="card stack">
             <h3>Host settings</h3>
-            <p class="small muted">Services: ${esc(v.settings.services.join(', ') || 'none')}<br>Paid movies: ${v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}</p>
+            <p class="small muted">Services: ${esc(v.settings.services.join(', ') || 'none')}<br>Paid movies: ${v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}<br>Highest rating: ${esc(v.settings.maxRating)}</p>
             <p class="small muted">Testing it out? Skip ahead:</p>
             <div class="row">
               <button class="btn btn-ghost btn-small grow" data-host="openDoors" ${v.stage !== 'planning' ? 'disabled' : ''}>Open doors now</button>

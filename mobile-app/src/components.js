@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { View, Text, Pressable, TextInput, StyleSheet, Platform, Animated } from 'react-native';
+import { View, Text, Pressable, TextInput, StyleSheet, Platform, Animated, Image } from 'react-native';
+import { metaLine } from './format';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { t, fonts } from './theme';
@@ -126,13 +127,21 @@ export const Pill = ({ children, tone }) => (
 function hue(str) { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 export function Poster({ movie, selected, badge, big, onPress, style }) {
   const h = hue(movie.id);
-  const Body = (
+  const [imgFailed, setImgFailed] = useState(false);
+  const showImg = movie.poster && !imgFailed;
+  const Body = showImg ? (
+    // Real poster art (from TMDB). If it fails to load, fall back to the generated card.
+    <View style={[s.poster, big && s.posterBigImg, selected && s.posterSel, style, { padding: 0, backgroundColor: t.panel2 }]}>
+      <Image source={{ uri: movie.poster }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setImgFailed(true)} accessibilityIgnoresInvertColors />
+      {badge ? <View style={s.badge}><Text style={s.badgeText}>{badge}</Text></View> : null}
+    </View>
+  ) : (
     <LinearGradient colors={[`hsl(${h}, 55%, 38%)`, `hsl(${(h + 40) % 360}, 60%, 16%)`]} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} style={[s.poster, big && s.posterBig, selected && s.posterSel, style]}>
       {badge ? <View style={s.badge}><Text style={s.badgeText}>{badge}</Text></View> : null}
       <Text style={[s.pGenre, big && { fontSize: 13 }]}>{movie.genre.toUpperCase()}</Text>
       <View>
         <Text style={[s.pTitle, big && { fontSize: 44, lineHeight: 46 }]} numberOfLines={big ? 3 : 4}>{movie.title.toUpperCase()}</Text>
-        <Text style={[s.pMeta, big && { fontSize: 13 }]}>{movie.year} · {movie.rating} · {movie.runtime}m</Text>
+        <Text style={[s.pMeta, big && { fontSize: 13 }]}>{metaLine(movie)}</Text>
       </View>
     </LinearGradient>
   );
@@ -208,6 +217,7 @@ export const s = StyleSheet.create({
 
   poster: { aspectRatio: 2 / 3, borderRadius: 8, padding: 8, justifyContent: 'space-between', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
   posterBig: { aspectRatio: undefined, minHeight: 230, padding: 16 },
+  posterBigImg: { width: 220, alignSelf: 'center' },
   posterSel: { borderWidth: 3, borderColor: t.gold },
   pGenre: { fontFamily: fonts.bodySemi, fontSize: 9, letterSpacing: 1.4, color: 'rgba(247,234,208,0.8)' },
   pTitle: { fontFamily: fonts.num, fontSize: 21, lineHeight: 21, color: t.ink, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 } },

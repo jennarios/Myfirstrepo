@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import Screen from '../Screen';
 import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poster, toast, buzz } from '../components';
 import { api, local, API_URL } from '../api';
-import { fmtDay, fmtTime, pad } from '../format';
+import { fmtDay, fmtTime, pad, metaLine, money, moneyWords } from '../format';
 import { t, fonts } from '../theme';
 
 const TABS = [
@@ -65,13 +65,14 @@ export default function NightScreen({ nav, params }) {
     catch (e) { toast(e.message, true); return null; }
   }, [id, token, apply]);
 
+  // Movies come from the server (real movie database or sample list), a page at a time.
+  const fetchMovies = useCallback((q = '', page = 1) =>
+    api(`/api/nights/${id}/movies?token=${encodeURIComponent(token)}&q=${encodeURIComponent(q)}&page=${page}`), [id, token]);
   const getMovies = useCallback(async () => {
     if (movies) return movies;
-    try {
-      const r = await api(`/api/nights/${id}/movies?token=${encodeURIComponent(token)}`);
-      setMovies(r.movies); return r.movies;
-    } catch (e) { toast(e.message, true); return []; }
-  }, [movies, id, token]);
+    try { const r = await fetchMovies(); setMovies(r.movies); return r.movies; }
+    catch (e) { toast(e.message, true); return []; }
+  }, [movies, fetchMovies]);
 
   useEffect(() => {
     if (!token) return undefined;
@@ -81,7 +82,7 @@ export default function NightScreen({ nav, params }) {
     return () => { clearInterval(poll); clearInterval(tick); };
   }, [token, load]);
 
-  useEffect(() => { if (token && (tab === 'movie' || tab === 'games')) getMovies(); }, [token, tab, getMovies]);
+  useEffect(() => { if (token && tab === 'games') getMovies(); }, [token, tab, getMovies]);
 
   // When the clock passes a milestone, ask the server to move things along.
   const serverNow = now + offset;
@@ -105,7 +106,7 @@ export default function NightScreen({ nav, params }) {
 
   const tabs = TABS.filter((x) => !x.feature || v.features[x.feature]);
   const st = displayStage(v, serverNow);
-  const ctx = { v, act, movies, getMovies, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }) };
+  const ctx = { v, act, movies, getMovies, fetchMovies, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }) };
   const Panel = { movie: v.stage === 'planning' ? PickPanel : v.stage === 'seating' ? GuessPanel : RevealPanel, snacks: SnacksPanel, board: BoardPanel, games: GamesPanel, family: FamilyPanel }[tab] || PickPanel;
 
   return (
@@ -182,13 +183,42 @@ function Hero({ v, st, now }) {
 }
 
 // ---------- Movie: secret pick ----------
-function PickPanel({ v, act, movies }) {
+// Search the server as you type (waits a moment after the last keystroke).
+function useMovieSearch(fetchMovies, q) {
+  const [state, setState] = useState({ list: null, page: 1, more: false, loading: true });
+  const seq = useRef(0);
+  const load = useCallback(async (reset) => {
+    const mine = ++seq.current;
+    setState((st) => ({ ...st, loading: true, ...(reset ? { list: null } : {}) }));
+    const page = reset ? 1 : state.page + 1;
+    try {
+      const r = await fetchMovies(q.trim(), page);
+      if (mine !== seq.current) return;
+      setState((st) => ({ list: [...(reset ? [] : st.list || []), ...r.movies], page, more: r.more, loading: false }));
+    } catch (e) {
+      if (mine !== seq.current) return;
+      toast(e.message, true); setState((st) => ({ ...st, list: st.list || [], loading: false }));
+    }
+  }, [fetchMovies, q, state.page]);
+  useEffect(() => {
+    const id = setTimeout(() => load(true), q ? 350 : 0);
+    return () => clearTimeout(id);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { ...state, loadMore: () => load(false) };
+}
+
+const Credit = ({ v }) => (v.catalog === 'tmdb'
+  ? <P small muted center style={{ fontSize: 11, lineHeight: 15 }}>Movie data & posters from TMDB · streaming info from JustWatch.{'\n'}This product uses the TMDB API but is not endorsed or certified by TMDB.</P>
+  : null);
+
+function PickPanel({ v, act, fetchMovies }) {
   const [q, setQ] = useState('');
   const [sheet, setSheet] = useState(null);
   const { width } = useWindowDimensions();
   const cols = Math.min(width, 600) < 380 ? 2 : 3;
   const tile = (Math.min(width, 600) - 32 - (cols - 1) * 10) / cols;
-  const list = (movies || []).filter((m) => !q.trim() || m.title.toLowerCase().includes(q.trim().toLowerCase()) || m.genre.toLowerCase().includes(q.trim().toLowerCase()));
+  const browse = useMovieSearch(fetchMovies, q);
+  const list = browse.list || [];
   return (
     <View style={{ gap: 16 }}>
       <Ticket kicker="THE SECRET BUCKET" big={`${v.pickCount} / ${v.members.length}`}>{v.pickCount === v.members.length ? 'Everyone has picked!' : 'people have dropped in a pick'}</Ticket>
@@ -204,17 +234,19 @@ function PickPanel({ v, act, movies }) {
           </View>
         </Card>
       ) : <Notice><P>Pick the movie <B>you</B> want to watch. Nobody else will see your choice — at showtime the bucket is drawn.</P></Notice>}
-      <Field value={q} onChangeText={setQ} placeholder="Search movies…" returnKeyType="search" />
-      {!movies ? <P muted>Loading movies…</P> : (
+      <Field value={q} onChangeText={setQ} placeholder="Search any movie…" returnKeyType="search" autoCorrect={false} />
+      {!browse.list ? <P muted>Loading movies…</P> : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           {list.map((m) => (
             <Poster key={m.id} movie={m} style={{ width: tile }} selected={v.myPick?.id === m.id}
-              badge={v.isHost && m.access && m.access.type !== 'included' ? `$${m.access.price}` : ''}
+              badge={v.isHost && m.access && m.access.type !== 'included' ? money(m.access) : ''}
               onPress={() => { buzz.tap(); setSheet(m); }} />
           ))}
-          {!list.length ? <P muted>No movies match that search.</P> : null}
+          {!list.length ? <P muted>{q.trim() ? 'No movies you can watch match that search.' : 'No movies found for your services.'}</P> : null}
         </View>
       )}
+      {browse.list && browse.more ? <Button title={browse.loading ? 'Loading…' : 'Show more movies'} kind="ghost" disabled={browse.loading} onPress={browse.loadMore} /> : null}
+      <Credit v={v} />
       <Modal visible={!!sheet} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
         {sheet ? <PickSheet movie={sheet} v={v} onClose={() => setSheet(null)} onPick={async () => {
           if (await act('pick', { movieId: sheet.id })) { buzz.success(); setSheet(null); toast('Your secret pick is in! 🤫'); }
@@ -232,8 +264,12 @@ function PickSheet({ movie, v, onClose, onPick }) {
       <View style={{ backgroundColor: t.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderColor: t.line, padding: 16, paddingBottom: insets.bottom + 16, gap: 14, maxWidth: 600, width: '100%', alignSelf: 'center' }}>
         <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: t.line }} />
         <Poster movie={movie} big />
+        <View>
+          <H2>{movie.title}</H2>
+          <P small muted>{[metaLine(movie), movie.genre].filter(Boolean).join(' · ')}</P>
+        </View>
         <P>{movie.blurb}</P>
-        {v.isHost && movie.access ? <P small muted>Host-only: {movie.access.type === 'included' ? `included with ${movie.access.serviceName}` : `${movie.access.type} for $${movie.access.price} on ${movie.access.serviceName}`}</P> : null}
+        {v.isHost && movie.access ? <P small muted>Host-only: {movie.access.type === 'included' ? `included with ${movie.access.serviceName || 'your services'}` : `${movie.access.type} for ${moneyWords(movie.access)}${movie.access.serviceName ? ` on ${movie.access.serviceName}` : ''}`}</P> : null}
         <Button title="Drop it in the bucket" icon="🎟️" onPress={onPick} />
         <Button title="Close" kind="ghost" onPress={onClose} />
       </View>
@@ -242,15 +278,28 @@ function PickSheet({ movie, v, onClose, onPick }) {
 }
 
 // ---------- Search list used for guessing ----------
-function MovieSearch({ movies, onChoose, placeholder }) {
+function MovieSearch({ fetchMovies, onChoose, placeholder }) {
   const [q, setQ] = useState('');
-  const list = q.trim() ? (movies || []).filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
+  const [list, setList] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!q.trim()) { setList([]); return undefined; }
+    let live = true;
+    setBusy(true);
+    const id = setTimeout(async () => {
+      try { const r = await fetchMovies(q.trim()); if (live) setList(r.movies.slice(0, 8)); }
+      catch (e) { if (live) toast(e.message, true); }
+      finally { if (live) setBusy(false); }
+    }, 350);
+    return () => { live = false; clearTimeout(id); };
+  }, [q, fetchMovies]);
   return (
     <View style={{ gap: 6 }}>
       <Field value={q} onChangeText={setQ} placeholder={placeholder} autoCorrect={false} />
+      {busy && q.trim() ? <P small muted>Searching…</P> : null}
       {list.map((m) => (
         <Pressable key={m.id} onPress={() => { setQ(''); onChoose(m); }} style={{ backgroundColor: t.bg2, borderWidth: 1, borderColor: t.line, borderRadius: 10, padding: 13 }}>
-          <Text style={{ fontFamily: fonts.bodyMed, color: t.ink, fontSize: 15 }}>{m.title} <Text style={{ color: t.muted, fontSize: 13 }}>({m.year})</Text></Text>
+          <Text style={{ fontFamily: fonts.bodyMed, color: t.ink, fontSize: 15 }}>{m.title} <Text style={{ color: t.muted, fontSize: 13 }}>{m.year ? `(${m.year})` : ''}</Text></Text>
         </Pressable>
       ))}
     </View>
@@ -275,10 +324,10 @@ function Leaderboard({ lb }) {
 }
 
 // ---------- Movie: guess the movie (doors open) ----------
-function GuessPanel({ v, act, movies }) {
+function GuessPanel({ v, act, fetchMovies }) {
   const g = v.guess;
   const host = v.isHost && v.hostInfo ? (
-    <Notice><P><B>Host heads-up:</B> tonight's movie is on <B>{v.hostInfo.serviceName}</B>{v.hostInfo.type !== 'included' ? <> — it's a <B>{v.hostInfo.type} for ${v.hostInfo.price}</B></> : null}. Get that app open on the TV! (We won't tell you which movie.)</P></Notice>
+    <Notice><P><B>Host heads-up:</B> tonight's movie is on <B>{v.hostInfo.serviceName}</B>{v.hostInfo.type !== 'included' ? <> — it's a <B>{v.hostInfo.type} for {moneyWords(v.hostInfo)}</B></> : null}. Get that app open on the TV! (We won't tell you which movie.)</P></Notice>
   ) : null;
   if (!g.available) {
     return (
@@ -286,7 +335,7 @@ function GuessPanel({ v, act, movies }) {
         {host}
         <Card>
           <H3>NOBODY PICKED A MOVIE!</H3>
-          {v.isHost ? <><P muted>As the host, choose one for tonight:</P><MovieSearch movies={movies} placeholder="Search movies…" onChoose={(m) => act('host', { op: 'chooseWinner', movieId: m.id })} /></> : <P muted>The host will choose one.</P>}
+          {v.isHost ? <><P muted>As the host, choose one for tonight:</P> <MovieSearch fetchMovies={fetchMovies} placeholder="Search movies…" onChoose={(m) => act('host', { op: 'chooseWinner', movieId: m.id })} /></> : <P muted>The host will choose one.</P>}
         </Card>
       </View>
     );
@@ -313,7 +362,7 @@ function GuessPanel({ v, act, movies }) {
           : g.triedThisClue ? <Notice tone="red"><P>{g.lastTry ? `“${g.lastTry.title}” isn't it. ` : ''}Wait for the next clue to guess again.</P></Notice>
             : <>
               <P small muted>One guess per clue. The earlier you get it, the more points ({g.total + 1 - g.level} points right now).</P>
-              <MovieSearch movies={movies} placeholder="Type your guess…" onChoose={async (m) => {
+              <MovieSearch fetchMovies={fetchMovies} placeholder="Type your guess…" onChoose={async (m) => {
                 const nv = await act('guess', { movieId: m.id });
                 if (nv?.guess?.solved) { buzz.success(); toast('🎉 Correct!'); } else if (nv) toast('Not that one…', true);
               }} />
@@ -360,7 +409,7 @@ function RevealPanel({ v }) {
         <P center>{v.winner.blurb}</P>
         {v.isHost && v.hostInfo ? <>
           <Button style={{ alignSelf: 'stretch' }} title={`Open in ${v.hostInfo.serviceName}`} icon="▶" onPress={() => Linking.openURL(v.hostInfo.openUrl)} />
-          {v.hostInfo.type !== 'included' ? <P small muted>This one is a {v.hostInfo.type} for ${v.hostInfo.price}.</P> : null}
+          {v.hostInfo.type !== 'included' ? <P small muted>This one is a {v.hostInfo.type} for {moneyWords(v.hostInfo)}.</P> : null}
         </> : null}
       </Card>
       <Leaderboard lb={v.guess?.leaderboard} />
@@ -494,7 +543,7 @@ function FamilyPanel({ v, act }) {
       {v.isHost ? (
         <Card>
           <H3>HOST SETTINGS</H3>
-          <P small muted>Services: {v.settings.services.join(', ') || 'none'}{'\n'}Paid movies: {v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}</P>
+          <P small muted>Services: {v.settings.services.join(', ') || 'none'}{'\n'}Paid movies: {v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}{'\n'}Highest rating: {v.settings.maxRating}</P>
           <P small muted>Testing it out? Skip ahead:</P>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button style={{ flex: 1 }} small kind="ghost" title="Open doors now" disabled={v.stage !== 'planning'}

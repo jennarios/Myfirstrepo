@@ -14,3 +14,6 @@ services:
       # Paste your database connection string here when Render asks.
       - key: DATABASE_URL
         sync: false
+      # Free key from themoviedb.org (Settings → API). Without it, the sample movie list is used.
+      - key: TMDB_API_KEY
+        sync: false

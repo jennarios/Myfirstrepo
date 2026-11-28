@@ -5,13 +5,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { MOVIES, SERVICES } = require('./data/catalog');
+const { SERVICES } = require('./data/catalog');
+const { createCatalog, sampleCatalog, RATINGS } = require('./movies');
 const { createStore } = require('./store');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'data', 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CLUE_COUNT = 5;
+const catalog = createCatalog();
 
 // ---------- storage ----------
 // Filled in by start() below — see store.js for where nights are saved.
@@ -20,7 +22,9 @@ let save = () => {};
 let store = null;
 
 const rid = (bytes = 9) => crypto.randomBytes(bytes).toString('base64url');
-const movieById = Object.fromEntries(MOVIES.map((mv) => [mv.id, mv]));
+// Each night keeps a copy of every movie someone picked (title, poster,
+// where to watch it), so it never depends on looking it up again later.
+const movieOf = (n, id) => (id && n.movies?.[id]) || null;
 
 function newCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -30,31 +34,22 @@ function newCode() {
   return c;
 }
 
-// ---------- movie access rules ----------
-// A movie is available if it's included with one of the host's services, or,
-// when the host allows paid movies, if it can be rented/bought within the cap.
-function accessFor(movie, night) {
-  const sub = movie.subs.find((s) => night.services.includes(s));
-  if (sub) return { service: sub, type: 'included', price: 0 };
-  if (!night.allowPaid) return null;
-  const cap = night.priceCap === 'any' ? Infinity : Number(night.priceCap);
-  const opt = movie.paid.filter((p) => p.price <= cap).sort((a, b) => a.price - b.price)[0];
-  return opt ? { ...opt } : null;
-}
-
 // What guests are allowed to see about a movie — no services, no prices.
 const publicMovie = (mv) => mv && ({
   id: mv.id, title: mv.title, year: mv.year, rating: mv.rating,
-  genre: mv.genre, runtime: mv.runtime, blurb: mv.blurb,
+  genre: mv.genre, runtime: mv.runtime, blurb: mv.blurb, poster: mv.poster || null,
 });
 
 function clues(mv) {
   const words = mv.title.split(/\s+/).length;
+  const third = [mv.rating && `Rated ${mv.rating}`, mv.runtime && `${mv.runtime} minutes long`].filter(Boolean).join(' · ') || `Came out in ${mv.year}`;
+  // Don't let the plot clue give away the title.
+  const plot = (mv.blurb || 'No plot summary — good luck!').replace(new RegExp(mv.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '█████');
   return [
     `Genre: ${mv.genre}`,
-    `Released in the ${Math.floor(mv.year / 10) * 10}s`,
-    `Rated ${mv.rating} · ${mv.runtime} minutes long`,
-    `The plot: ${mv.blurb}`,
+    mv.year ? `Released in the ${Math.floor(mv.year / 10) * 10}s` : 'Release year unknown',
+    third,
+    `The plot: ${plot}`,
     `The title starts with "${mv.title[0]}" and has ${words} word${words === 1 ? '' : 's'}`,
   ];
 }
@@ -114,7 +109,8 @@ function view(n, me) {
     hostName: nameOf(n.hostId),
     members: n.members.map((x) => ({ name: x.name, isHost: x.id === n.hostId, picked: !!n.picks[x.id], isMe: x.id === me.id })),
     pickCount: Object.keys(n.picks).length,
-    myPick: publicMovie(movieById[n.picks[me.id]]),
+    myPick: publicMovie(movieOf(n, n.picks[me.id])),
+    catalog: catalog.mode,
   };
 
   if (n.features.snacks) {
@@ -128,11 +124,11 @@ function view(n, me) {
   if (isHost) {
     v.settings = {
       services: n.services.map((s) => SERVICES[s]?.name || s),
-      allowPaid: n.allowPaid, priceCap: n.priceCap,
+      allowPaid: n.allowPaid, priceCap: n.priceCap, maxRating: n.maxRating || 'PG-13',
     };
   }
 
-  const winner = movieById[n.winner];
+  const winner = movieOf(n, n.winner);
   if (stage !== 'planning') {
     v.drawMethod = n.drawMethod;
     const cs = clueState(n, now);
@@ -143,17 +139,13 @@ function view(n, me) {
       clueTimes: cs.times, total: CLUE_COUNT,
       level: cs.unlocked, solved: g.solved, points: g.points,
       triedThisClue: g.tries.some((t) => t.level === cs.unlocked),
-      lastTry: g.tries.length ? { ...g.tries[g.tries.length - 1], title: movieById[g.tries[g.tries.length - 1].movieId]?.title } : null,
+      lastTry: g.tries.length ? { ...g.tries[g.tries.length - 1] } : null,
       leaderboard: leaderboard(n),
     };
     // The host gets a heads-up about which app to have ready (and any cost).
-    if (isHost && winner) {
-      const acc = accessFor(winner, n) || { service: winner.subs[0] || 'prime', type: 'included', price: 0 };
-      v.hostInfo = {
-        serviceName: SERVICES[acc.service]?.name || acc.service,
-        type: acc.type, price: acc.price,
-        openUrl: SERVICES[acc.service]?.url(winner.title),
-      };
+    if (isHost && winner?.access) {
+      const acc = winner.access;
+      v.hostInfo = { serviceName: acc.serviceName, type: acc.type, price: acc.price, estimated: !!acc.estimated, openUrl: acc.url };
     }
   }
   if (stage === 'showtime') {
@@ -206,6 +198,7 @@ function serveStatic(req, res, urlPath) {
 
 // ---------- routes ----------
 const VALID_CAPS = ['5', '12', 'any'];
+const moviesUnavailable = 'We couldn\'t reach the movie database just now. Try again in a moment.';
 
 async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
@@ -225,6 +218,8 @@ async function handleApi(req, res, url) {
       id: rid(6), code: newCode(), title: cleanName(body.title, 60) || 'Family Movie Night',
       hostId: host.id, members: [host], arriveAt, startAt, services,
       allowPaid: !!body.allowPaid, priceCap: VALID_CAPS.includes(String(body.priceCap)) ? String(body.priceCap) : '5',
+      maxRating: RATINGS.includes(body.maxRating) ? body.maxRating : 'PG-13',
+      movies: {},
       features: { snacks: body.features?.snacks !== false, boardGames: body.features?.boardGames !== false, games: body.features?.games !== false },
       theme: 'marquee',
       picks: {}, snacks: [], boardGames: [], guesses: {},
@@ -263,12 +258,17 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && !action) return send(res, 200, view(n, me));
 
   if (req.method === 'GET' && action === 'movies') {
-    const list = MOVIES.filter((mv) => accessFor(mv, n)).map((mv) => {
+    const q = String(url.searchParams.get('q') || '').slice(0, 80);
+    const page = Math.min(10, Math.max(1, Number(url.searchParams.get('page')) || 1));
+    let result;
+    try { result = await catalog.list(n, { q, page }); } catch (e) { console.error(e.message); return fail(res, 502, moviesUnavailable); }
+    const list = result.movies.map((mv) => {
       const pm = publicMovie(mv);
-      if (isHost) { const a = accessFor(mv, n); pm.access = { serviceName: SERVICES[a.service].name, type: a.type, price: a.price }; }
+      // Only the host ever sees prices.
+      if (isHost && mv.access) pm.access = { serviceName: mv.access.serviceName, type: mv.access.type, price: mv.access.price, estimated: !!mv.access.estimated };
       return pm;
     });
-    return send(res, 200, { movies: list });
+    return send(res, 200, { movies: list, more: result.more, catalog: catalog.mode });
   }
 
   if (req.method !== 'POST') return fail(res, 404, 'Not found');
@@ -277,8 +277,11 @@ async function handleApi(req, res, url) {
   switch (action) {
     case 'pick': {
       if (n.drawn) return fail(res, 400, 'Picks are locked — the bucket has been drawn!');
-      const mv = movieById[body.movieId];
-      if (!mv || !accessFor(mv, n)) return fail(res, 400, 'That movie isn\'t available for this night.');
+      let mv;
+      try { mv = await catalog.get(n, body.movieId); } catch { return fail(res, 502, moviesUnavailable); }
+      if (!mv) return fail(res, 400, 'That movie isn\'t available for this night.');
+      if (n.drawn) return fail(res, 400, 'Picks are locked — the bucket has been drawn!');
+      (n.movies ||= {})[mv.id] = mv;
       n.picks[me.id] = mv.id; return ok();
     }
     case 'snack': {
@@ -320,9 +323,11 @@ async function handleApi(req, res, url) {
       if (g.solved) return fail(res, 400, 'You already got it!');
       const { unlocked } = clueState(n, Date.now());
       if (g.tries.some((t) => t.level === unlocked)) return fail(res, 400, 'One guess per clue — wait for the next clue!');
-      if (!movieById[body.movieId]) return fail(res, 400, 'Pick a movie to guess.');
-      const correct = body.movieId === n.winner;
-      g.tries.push({ level: unlocked, movieId: body.movieId, correct });
+      const guessed = movieOf(n, body.movieId) || await catalog.lookup(body.movieId).catch(() => null);
+      if (!guessed) return fail(res, 400, 'Pick a movie to guess.');
+      if (g.solved || g.tries.some((t) => t.level === unlocked)) return fail(res, 400, 'One guess per clue — wait for the next clue!');
+      const correct = guessed.id === n.winner;
+      g.tries.push({ level: unlocked, movieId: guessed.id, title: guessed.title, correct });
       if (correct) { g.solved = true; g.points = CLUE_COUNT + 1 - unlocked; }
       return ok();
     }
@@ -340,8 +345,10 @@ async function handleApi(req, res, url) {
       if (body.op === 'chooseWinner') {
         // Only when nobody picked anything.
         if (n.winner) return fail(res, 400, 'A movie has already been drawn.');
-        const mv = movieById[body.movieId];
-        if (!mv || !accessFor(mv, n)) return fail(res, 400, 'That movie isn\'t available.');
+        let mv;
+        try { mv = await catalog.get(n, body.movieId); } catch { return fail(res, 502, moviesUnavailable); }
+        if (!mv) return fail(res, 400, 'That movie isn\'t available.');
+        (n.movies ||= {})[mv.id] = mv;
         n.winner = mv.id; n.drawMethod = 'host'; n.winnerVotes = 0; return ok();
       }
       return fail(res, 400, 'Unknown host action.');
@@ -366,6 +373,19 @@ async function start() {
   store = await createStore({ databaseUrl: process.env.DATABASE_URL, file: DB_FILE });
   db = store.db;
   save = store.save;
+  // Older nights (from before movie copies were saved) — fill them in from the sample catalog.
+  const sample = sampleCatalog();
+  for (const n of Object.values(db.nights)) {
+    if (n.movies) continue;
+    n.movies = {};
+    const permissive = { ...n, maxRating: 'NC-17' };
+    for (const id of new Set([...Object.values(n.picks || {}), n.winner].filter(Boolean))) {
+      const mv = await sample.get(permissive, id);
+      if (mv) n.movies[id] = mv;
+    }
+    save();
+  }
+  console.log(`🎞️  Movies from: ${catalog.mode === 'tmdb' ? 'TMDB (real movie data)' : 'sample catalog (add TMDB_API_KEY for real movies)'}`);
   server.listen(PORT, () => console.log(`🎬 Good Reel Hunting running at http://localhost:${PORT} (saving to ${store.kind})`));
 }
 
