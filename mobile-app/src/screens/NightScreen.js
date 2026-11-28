@@ -115,6 +115,7 @@ export default function NightScreen({ nav, params }) {
         <Hero v={v} st={st} now={serverNow} />
         <Panel {...ctx} />
       </Screen>
+      <FinalCountdown v={v} now={serverNow} />
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: 'rgba(18,13,11,0.97)', borderTopWidth: 1, borderColor: t.line, paddingTop: 6, paddingBottom: insets.bottom + 6, paddingHorizontal: 6 }}>
         {tabs.map((x) => {
           const on = x.id === tab;
@@ -128,6 +129,34 @@ export default function NightScreen({ nav, params }) {
           );
         })}
       </View>
+    </View>
+  );
+}
+
+// ---------- The 10-second countdown before the reveal (film-leader style) ----------
+function FinalCountdown({ v, now }) {
+  const left = v.startAt - now;
+  const n = v.stage === 'seating' && left > 0 && left <= 10000 ? Math.ceil(left / 1000) : null;
+  const [pulse] = useState(() => new Animated.Value(0));
+  const { width, height } = useWindowDimensions();
+  useEffect(() => {
+    if (!n) return;
+    if (n <= 3) buzz.medium(); else buzz.tap();
+    pulse.setValue(0);
+    Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [n, pulse]);
+  if (!n) return null;
+  const size = Math.min(width * 0.8, height * 0.55, 480);
+  return (
+    <View accessibilityRole="timer" accessibilityLabel={`${n}`} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, backgroundColor: '#1a1513', alignItems: 'center', justifyContent: 'center', gap: 26 }}>
+      <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 10, borderColor: t.ink, backgroundColor: '#6b625a', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+        <View style={{ position: 'absolute', width: 4, height: '100%', backgroundColor: t.ink, opacity: 0.6 }} />
+        <View style={{ position: 'absolute', height: 4, width: '100%', backgroundColor: t.ink, opacity: 0.6 }} />
+        <View style={{ position: 'absolute', width: size * 0.72, height: size * 0.72, borderRadius: size, borderWidth: 4, borderColor: t.ink, opacity: 0.6 }} />
+        <Animated.Text style={{ fontFamily: fonts.num, fontSize: size * 0.62, lineHeight: size * 0.7, color: '#fff', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 24, textShadowOffset: { width: 0, height: 0 },
+          transform: [{ scale: pulse.interpolate({ inputRange: [0, 0.25, 1], outputRange: [1.25, 1, 0.96] }) }] }}>{n}</Animated.Text>
+      </View>
+      <Text style={{ fontFamily: fonts.display, fontSize: 30, color: t.bulb, textShadowColor: 'rgba(255,200,100,0.5)', textShadowRadius: 16, textShadowOffset: { width: 0, height: 0 } }}>The movie is…</Text>
     </View>
   );
 }
@@ -549,7 +578,7 @@ function FamilyPanel({ v, act }) {
             <Button style={{ flex: 1 }} small kind="ghost" title="Open doors early" disabled={v.stage !== 'planning'}
               onPress={() => confirmAsk('Open doors early?', 'This locks everyone\'s picks and starts the clues.', () => act('host', { op: 'openDoors' }))} />
             <Button style={{ flex: 1 }} small kind="red" title="Reveal movie now" disabled={v.stage === 'showtime'}
-              onPress={() => confirmAsk('Reveal the movie now?', 'This reveals the movie to everyone right away.', () => act('host', { op: 'startNow' }))} />
+              onPress={() => confirmAsk('Reveal the movie now?', 'Everyone gets a 10-second countdown, then the movie is revealed.', () => act('host', { op: 'startNow' }))} />
           </View>
         </Card>
       ) : <P small muted center>Hosted by {v.hostName}</P>}

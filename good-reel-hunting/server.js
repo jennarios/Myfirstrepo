@@ -13,6 +13,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'data', 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CLUE_COUNT = 5;
+const COUNTDOWN_MS = 10 * 1000; // the 10-second countdown before the reveal
 const catalog = createCatalog();
 
 // ---------- storage ----------
@@ -341,7 +342,13 @@ async function handleApi(req, res, url) {
         n.startAt = now + gap;
         return ok();
       }
-      if (body.op === 'startNow') { n.startAt = now; n.arriveAt = Math.min(n.arriveAt, now); return ok(); }
+      if (body.op === 'startNow') {
+        // Reveal in 10 seconds, so everyone gets the countdown.
+        const at = now + COUNTDOWN_MS;
+        if (n.startAt > at) n.startAt = at;
+        n.arriveAt = Math.min(n.arriveAt, now);
+        return ok();
+      }
       if (body.op === 'chooseWinner') {
         // Only when nobody picked anything.
         if (n.winner) return fail(res, 400, 'A movie has already been drawn.');

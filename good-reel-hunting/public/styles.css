@@ -318,6 +318,20 @@ body[data-stage="previews"] .stage-label { animation: blink 1s steps(2) infinite
 @keyframes open-r { to { transform: translateX(100%); } }
 .confetti { font-size: 1.2rem; letter-spacing: .4em; }
 
+/* ---------- 10-second film-leader countdown ---------- */
+.leader { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+  background: radial-gradient(circle, #3a3330 0%, #151110 70%); animation: leader-flicker .12s steps(2) infinite; }
+.leader-ring { position: relative; width: min(78vw, 78vh, 520px); aspect-ratio: 1; border-radius: 50%; border: 10px solid var(--ink); box-shadow: 0 0 0 6px #151110, 0 0 0 12px var(--ink); overflow: hidden; background: #6b625a; }
+.leader-sweep { position: absolute; inset: 0; background: conic-gradient(rgba(0,0,0,.55) 0deg, rgba(0,0,0,.55) var(--a, 0deg), transparent var(--a, 0deg)); animation: leader-sweep 1s linear forwards; }
+@property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes leader-sweep { from { --a: 0deg; } to { --a: 360deg; } }
+.leader-cross { position: absolute; inset: 0; background: linear-gradient(var(--ink), var(--ink)) center / 4px 100% no-repeat, linear-gradient(var(--ink), var(--ink)) center / 100% 4px no-repeat; opacity: .7; }
+.leader-cross::after { content: ''; position: absolute; inset: 14%; border-radius: 50%; border: 4px solid var(--ink); }
+.leader-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--font-num); font-size: min(52vw, 52vh, 340px); line-height: 1; color: #fff; text-shadow: 0 0 30px rgba(0,0,0,.6); }
+.leader-text { font-family: var(--font-display); font-size: clamp(1.4rem, 5vw, 2.4rem); color: var(--bulb); margin: 0; text-shadow: 0 0 18px rgba(255,200,100,.5); }
+@keyframes leader-flicker { 50% { filter: brightness(1.06); } }
+@media (prefers-reduced-motion: reduce) { .leader, .leader-sweep { animation: none; } }
+
 /* ---------- Forehead game ---------- */
 .overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
 .overlay .ov-top { display: flex; justify-content: space-between; align-items: center; }

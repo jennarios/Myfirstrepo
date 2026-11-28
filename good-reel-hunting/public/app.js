@@ -300,6 +300,7 @@ function renderNight(id) {
     const now = Date.now() + S.offset;
     const st = displayStage(v, now);
     document.body.dataset.stage = st;
+    finalCountdown(v, now);
     const target = st === 'planning' ? v.arriveAt : v.startAt;
     let diff = Math.max(0, target - now);
     const dd = Math.floor(diff / 864e5); diff -= dd * 864e5;
@@ -326,6 +327,30 @@ function renderNight(id) {
     // The clock passed a milestone — ask the server to move things along.
     if ((v.stage === 'planning' && now >= v.arriveAt) || (v.stage === 'seating' && now >= v.startAt)) {
       if (!S.bumping) { S.bumping = true; load().finally(() => { S.bumping = false; }); }
+    }
+  }
+
+  // ----- the 10-second countdown before the reveal -----
+  let lastTick = null;
+  function finalCountdown(v, now) {
+    const left = v.startAt - now;
+    const n = v.stage === 'seating' && left > 0 && left <= 10000 ? Math.ceil(left / 1000) : null;
+    let el = $('#leader');
+    if (!n) { el?.remove(); lastTick = null; return; }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'leader';
+      el.className = 'leader';
+      el.setAttribute('role', 'timer');
+      el.innerHTML = '<div class="leader-ring"><div class="leader-sweep"></div><div class="leader-cross"></div><div class="leader-num"></div></div><p class="leader-text">The movie is…</p>';
+      document.body.appendChild(el);
+    }
+    if (n !== lastTick) {
+      lastTick = n;
+      $('.leader-num', el).textContent = n;
+      const sweep = $('.leader-sweep', el);
+      sweep.style.animation = 'none'; void sweep.offsetWidth; sweep.style.animation = '';
+      if (navigator.vibrate) navigator.vibrate(n <= 3 ? 120 : 40);
     }
   }
 
@@ -583,7 +608,7 @@ function renderNight(id) {
       else { try { await navigator.clipboard.writeText(`${text} ${link}`); toast('Invite copied — paste it in a text!'); } catch { toast(link); } }
     });
     $$('[data-host]', panel).forEach((b) => b.addEventListener('click', () => {
-      const msg = b.dataset.host === 'openDoors' ? 'Open doors early? This locks everyone\'s picks and starts the clues.' : 'Reveal the movie to everyone right now?';
+      const msg = b.dataset.host === 'openDoors' ? 'Open doors early? This locks everyone\'s picks and starts the clues.' : 'Start the 10-second countdown and reveal the movie to everyone?';
       if (confirm(msg)) act('host', { op: b.dataset.host });
     }));
   }
@@ -591,7 +616,7 @@ function renderNight(id) {
   load();
   const poll = setInterval(load, 3000);
   const tick = setInterval(renderHero, 1000);
-  cleanup = () => { alive = false; clearInterval(poll); clearInterval(tick); $$('.overlay').forEach((o) => o.remove()); };
+  cleanup = () => { alive = false; $('#leader')?.remove(); clearInterval(poll); clearInterval(tick); $$('.overlay').forEach((o) => o.remove()); };
 }
 
 // ---------- Forehead Flicks (plays on one phone) ----------
