@@ -13,6 +13,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'data', 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const CLUE_COUNT = 5;
+const THEMES = ['marquee', 'tapes', 'storybook', 'twist'];
 const COUNTDOWN_MS = 10 * 1000; // the 10-second countdown before the reveal
 const catalog = createCatalog();
 
@@ -166,7 +167,7 @@ function tvView(n) {
   const stage = stageOf(n);
   const nameOf = (id) => n.members.find((x) => x.id === id)?.name || 'Someone';
   const v = {
-    code: n.code, title: n.title, now, arriveAt: n.arriveAt, startAt: n.startAt, stage, features: n.features, catalog: catalog.mode,
+    code: n.code, title: n.title, now, arriveAt: n.arriveAt, startAt: n.startAt, stage, features: n.features, catalog: catalog.mode, theme: n.theme || 'marquee',
     hostName: nameOf(n.hostId),
     members: n.members.map((x) => ({ name: x.name, isHost: x.id === n.hostId, picked: !!n.picks[x.id] })),
     pickCount: Object.keys(n.picks).length,
@@ -252,7 +253,7 @@ async function handleApi(req, res, url) {
       maxRating: RATINGS.includes(body.maxRating) ? body.maxRating : 'PG-13',
       movies: {},
       features: { snacks: body.features?.snacks !== false, boardGames: body.features?.boardGames !== false, games: body.features?.games !== false },
-      theme: 'marquee',
+      theme: THEMES.includes(body.theme) ? body.theme : 'marquee',
       picks: {}, snacks: [], boardGames: [], guesses: {},
       drawn: false, revealed: false, createdAt: Date.now(),
     };
@@ -379,6 +380,10 @@ async function handleApi(req, res, url) {
         n.arriveAt = now;
         n.startAt = now + gap;
         return ok();
+      }
+      if (body.op === 'setTheme') {
+        if (!THEMES.includes(body.theme)) return fail(res, 400, 'Unknown theme.');
+        n.theme = body.theme; return ok();
       }
       if (body.op === 'startNow') {
         // Reveal in 10 seconds, so everyone gets the countdown.

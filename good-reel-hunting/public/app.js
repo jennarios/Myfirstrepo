@@ -62,6 +62,24 @@ const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', m
 const fmtDay = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 const pad = (n) => String(n).padStart(2, '0');
 
+// ---------- themes ----------
+// Each theme has its own look (styles.css) and a few words of its own.
+const THEMES = {
+  marquee: { name: 'Marquee', desc: 'Light bulbs & velvet', swatch: ['#a8141c', '#f4b63f', '#120d0b'],
+    labels: { planning: 'Coming Soon', seating: 'Now Seating', previews: 'Previews', showtime: 'Now Showing' }, reveal: 'The movie is…' },
+  tapes: { name: 'TAPES', desc: 'VHS night', swatch: ['#ff2e88', '#19e3e3', '#0a0a0f'],
+    labels: { planning: 'Rewinding', seating: 'Tracking', previews: 'Cue', showtime: '▶ Play' }, reveal: 'Now playing…' },
+  storybook: { name: 'Storybook', desc: 'Pastel & symmetrical', swatch: ['#e7889c', '#8fc7b8', '#f4e6d3'],
+    labels: { planning: 'Chapter One', seating: 'Chapter Two', previews: 'Chapter Three', showtime: 'The Feature' }, reveal: 'And now, presenting…' },
+  twist: { name: 'Plot Twist', desc: 'Moody & mysterious', swatch: ['#34504a', '#c9b27a', '#0d1311'],
+    labels: { planning: "Something's Coming", seating: "They're Arriving", previews: "Don't Look Back", showtime: 'The Twist' }, reveal: 'The twist is…' },
+};
+const themeOf = (v) => THEMES[v?.theme] || THEMES.marquee;
+function applyTheme(name) { document.body.dataset.theme = THEMES[name] ? name : 'marquee'; }
+const themePicker = (current, name = 'theme') => `<div class="theme-grid">${Object.entries(THEMES).map(([k, th]) => `
+  <label class="theme-opt"><input type="radio" name="${name}" value="${k}" ${k === current ? 'checked' : ''}>
+    <span class="theme-card"><span class="theme-sw">${th.swatch.map((c) => `<i style="background:${c}"></i>`).join('')}</span><strong>${th.name}</strong><small>${th.desc}</small></span></label>`).join('')}</div>`;
+
 // ---------- the 10-second countdown before the reveal (film-leader style) ----------
 let leaderTick = null;
 function finalCountdown(v, now) {
@@ -74,7 +92,7 @@ function finalCountdown(v, now) {
     el.id = 'leader';
     el.className = 'leader';
     el.setAttribute('role', 'timer');
-    el.innerHTML = '<div class="leader-ring"><div class="leader-sweep"></div><div class="leader-cross"></div><div class="leader-num"></div></div><p class="leader-text">The movie is…</p>';
+    el.innerHTML = `<div class="leader-ring"><div class="leader-sweep"></div><div class="leader-cross"></div><div class="leader-num"></div></div><p class="leader-text">${esc(themeOf(v).reveal)}</p>`;
     document.body.appendChild(el);
   }
   if (n !== leaderTick) {
@@ -100,6 +118,7 @@ function route() {
   cleanup(); cleanup = () => {};
   document.body.dataset.stage = 'planning';
   document.body.classList.remove('tv-mode');
+  applyTheme('marquee');
   $('#leader')?.remove();
   // good-reel-hunting.onrender.com/tv is the easy address to type on a TV.
   if (location.pathname.replace(/\/$/, '') === '/tv' && !location.hash) { history.replaceState(null, '', '/#/tv'); }
@@ -182,6 +201,12 @@ function renderHost() {
       </div>
 
       <div class="card stack">
+        <h3>Pick a theme</h3>
+        <p class="small muted">Everyone's phone (and the TV) will match.</p>
+        ${themePicker('marquee')}
+      </div>
+
+      <div class="card stack">
         <h3>Highest rating allowed</h3>
         <p class="small muted">Movies rated above this won't show up for anyone.</p>
         <div class="chips">
@@ -205,6 +230,7 @@ function renderHost() {
 
   const f = $('#hostForm');
   $('#allowPaid').addEventListener('change', (e) => $('#capBox').classList.toggle('hidden', !e.target.checked));
+  $$('input[name=theme]', f).forEach((r) => r.addEventListener('change', () => applyTheme(r.value)));
   f.snacks.addEventListener('change', (e) => $('#snackBox').classList.toggle('hidden', !e.target.checked));
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -219,6 +245,7 @@ function renderHost() {
         allowPaid: f.allowPaid.checked,
         priceCap: ($('input[name=priceCap]:checked', f) || {}).value,
         maxRating: ($('input[name=maxRating]:checked', f) || {}).value,
+        theme: ($('input[name=theme]:checked', f) || {}).value,
         features: { snacks: f.snacks.checked, boardGames: f.boardGames.checked, games: f.games.checked },
         snackIdeas: f.snacks.checked ? $$('input[name=snackIdeas]:checked', f).map((i) => i.value) : [],
       });
@@ -286,6 +313,7 @@ function renderNight(id) {
     const json = JSON.stringify({ ...v, now: 0 });
     const stageChanged = S.v && S.v.stage !== v.stage;
     S.v = v;
+    applyTheme(v.theme);
     local.saveNight(id, { title: v.title, startAt: v.startAt, isHost: v.isHost });
     if (stageChanged) { S.movies = null; S.q = ''; if (v.stage !== 'planning') S.tab = 'movie'; }
     if (json !== S.lastJson) {
@@ -344,7 +372,7 @@ function renderNight(id) {
     const hh = Math.floor(diff / 36e5); diff -= hh * 36e5;
     const mm = Math.floor(diff / 6e4); diff -= mm * 6e4;
     const ss = Math.floor(diff / 1e3);
-    const labels = { planning: 'Coming Soon', seating: 'Now Seating', previews: 'Previews', showtime: 'Now Showing' };
+    const labels = themeOf(v).labels;
     const countLabel = { planning: 'Doors open in', seating: 'Showtime in', previews: 'Find your seat! Showtime in', showtime: '' }[st];
     const order = ['planning', 'seating', 'previews', 'showtime'];
     const idx = order.indexOf(st);
@@ -612,6 +640,8 @@ function renderNight(id) {
           <div class="card stack">
             <h3>Host settings</h3>
             <p class="small muted">Services: ${esc(v.settings.services.join(', ') || 'none')}<br>Paid movies: ${v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}<br>Highest rating: ${esc(v.settings.maxRating)}</p>
+            <p class="small muted">Theme (everyone sees it):</p>
+            ${themePicker(v.theme, 'nightTheme')}
             <p class="small muted">The movie is revealed automatically at showtime. Everyone here early? You can start sooner:</p>
             <div class="row">
               <button class="btn btn-ghost btn-small grow" data-host="openDoors" ${v.stage !== 'planning' ? 'disabled' : ''}>Open doors early</button>
@@ -625,6 +655,7 @@ function renderNight(id) {
       if (navigator.share) { try { await navigator.share({ title: 'Good Reel Hunting invite', text, url: link }); } catch { /* cancelled */ } }
       else { try { await navigator.clipboard.writeText(`${text} ${link}`); toast('Invite copied — paste it in a text!'); } catch { toast(link); } }
     });
+    $$('input[name=nightTheme]', panel).forEach((r) => r.addEventListener('change', () => act('host', { op: 'setTheme', theme: r.value })));
     $$('[data-host]', panel).forEach((b) => b.addEventListener('click', () => {
       const msg = b.dataset.host === 'openDoors' ? 'Open doors early? This locks everyone\'s picks and starts the clues.' : 'Start the 10-second countdown and reveal the movie to everyone?';
       if (confirm(msg)) act('host', { op: b.dataset.host });
@@ -673,6 +704,7 @@ function renderTv(code) {
       offset = nv.now - Date.now();
       const json = JSON.stringify({ ...nv, now: 0 });
       v = nv;
+      applyTheme(v.theme);
       if (json !== lastJson) { lastJson = json; await body(); }
       hero();
     } catch (err) { if (alive) $('#tvBody').innerHTML = `<div class="card center stack"><p>${esc(err.message)}</p><a class="btn btn-gold" href="#/tv">Try another code</a></div>`; }
@@ -685,7 +717,7 @@ function renderTv(code) {
     document.body.dataset.stage = st;
     finalCountdown(v, now);
     const { dd, hh, mm, ss } = countdownParts(st === 'planning' ? v.arriveAt : v.startAt, now);
-    const labels = { planning: 'Coming Soon', seating: 'Now Seating', previews: 'Previews', showtime: 'Now Showing' };
+    const labels = themeOf(v).labels;
     $('#tvHero').innerHTML = `
       <div class="tv-hero-left">
         <div class="stage-label">${labels[st]}</div>
