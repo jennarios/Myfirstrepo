@@ -165,8 +165,11 @@ function view(n, me) {
 }
 
 // ---------- http helpers ----------
+// The phone app (and its web preview) call the API from other addresses.
+// Access is controlled by each person's secret token, not cookies, so this is safe.
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
 const send = (res, code, obj) => {
-  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS });
   res.end(JSON.stringify(obj));
 };
 const fail = (res, code, msg) => send(res, code, { error: msg });
@@ -351,6 +354,7 @@ async function handleApi(req, res, url) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/healthz') return send(res, 200, { ok: true });
+  if (req.method === 'OPTIONS' && url.pathname.startsWith('/api/')) { res.writeHead(204, CORS); return res.end(); }
   if (url.pathname.startsWith('/api/')) {
     handleApi(req, res, url).catch((e) => { console.error(e); fail(res, 500, 'Server error'); });
   } else {

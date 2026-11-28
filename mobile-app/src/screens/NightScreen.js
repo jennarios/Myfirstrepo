@@ -1,0 +1,514 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, Pressable, Modal, Share, Alert, Platform, Animated, Linking, TextInput, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
+import Screen from '../Screen';
+import ForeheadFlicks from './ForeheadFlicks';
+import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poster, toast, buzz } from '../components';
+import { api, local, API_URL } from '../api';
+import { fmtDay, fmtTime, pad } from '../format';
+import { t, fonts } from '../theme';
+
+const TABS = [
+  { id: 'movie', ic: '🎬', label: 'Movie' },
+  { id: 'snacks', ic: '🍿', label: 'Snacks', feature: 'snacks' },
+  { id: 'board', ic: '🎲', label: 'Board', feature: 'boardGames' },
+  { id: 'games', ic: '🎉', label: 'Games', feature: 'games' },
+  { id: 'family', ic: '👪', label: 'Family' },
+];
+
+function confirmAsk(title, msg, onYes) {
+  if (Platform.OS === 'web') { if (window.confirm(`${title}\n${msg}`)) onYes(); return; }
+  Alert.alert(title, msg, [{ text: 'Cancel', style: 'cancel' }, { text: 'Yes', onPress: onYes }]);
+}
+
+function displayStage(v, now) {
+  if (v.stage === 'showtime') return 'showtime';
+  if (v.stage === 'seating') return v.startAt - now <= 10 * 60 * 1000 ? 'previews' : 'seating';
+  return 'planning';
+}
+
+export default function NightScreen({ nav, params }) {
+  const { id } = params;
+  const insets = useSafeAreaInsets();
+  const [token, setToken] = useState(null);
+  const [missing, setMissing] = useState(false);
+  const [v, setV] = useState(null);
+  const [offset, setOffset] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [tab, setTab] = useState(params.justCreated ? 'family' : 'movie');
+  const [movies, setMovies] = useState(null);
+  const [forehead, setForehead] = useState(false);
+  const scrollRef = useRef(null);
+  const lastStage = useRef(null);
+  const bumping = useRef(false);
+
+  useEffect(() => { local.nights().then((all) => { if (all[id]?.token) setToken(all[id].token); else setMissing(true); }); }, [id]);
+
+  const apply = useCallback((nv) => {
+    setOffset(nv.now - Date.now());
+    if (lastStage.current && lastStage.current !== nv.stage) {
+      setTab('movie');
+      if (nv.stage === 'showtime') buzz.success(); else buzz.medium();
+    }
+    lastStage.current = nv.stage;
+    setV(nv);
+    local.saveNight(id, { title: nv.title, startAt: nv.startAt, isHost: nv.isHost });
+  }, [id]);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try { apply(await api(`/api/nights/${id}?token=${encodeURIComponent(token)}`)); }
+    catch (e) { toast(e.message, true); }
+  }, [id, token, apply]);
+
+  const act = useCallback(async (path, body) => {
+    try { const nv = await api(`/api/nights/${id}/${path}`, { token, ...body }); apply(nv); return nv; }
+    catch (e) { toast(e.message, true); return null; }
+  }, [id, token, apply]);
+
+  const getMovies = useCallback(async () => {
+    if (movies) return movies;
+    try {
+      const r = await api(`/api/nights/${id}/movies?token=${encodeURIComponent(token)}`);
+      setMovies(r.movies); return r.movies;
+    } catch (e) { toast(e.message, true); return []; }
+  }, [movies, id, token]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    load();
+    const poll = setInterval(load, 3000);
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => { clearInterval(poll); clearInterval(tick); };
+  }, [token, load]);
+
+  useEffect(() => { if (token && (tab === 'movie' || tab === 'games')) getMovies(); }, [token, tab, getMovies]);
+
+  // When the clock passes a milestone, ask the server to move things along.
+  const serverNow = now + offset;
+  useEffect(() => {
+    if (!v || bumping.current) return;
+    if ((v.stage === 'planning' && serverNow >= v.arriveAt) || (v.stage === 'seating' && serverNow >= v.startAt)) {
+      bumping.current = true; load().finally(() => { bumping.current = false; });
+    }
+  }, [serverNow, v, load]);
+
+  if (missing) {
+    return (
+      <Screen onBack={nav.home}>
+        <Card><P center>This phone hasn't joined that movie night yet.</P><Button title="Enter an invite code" onPress={() => nav.replace('join')} /></Card>
+      </Screen>
+    );
+  }
+  if (!v) {
+    return <Screen onBack={nav.home}><P muted center style={{ marginTop: 60 }}>Warming up the projector…</P></Screen>;
+  }
+
+  const tabs = TABS.filter((x) => !x.feature || v.features[x.feature]);
+  const st = displayStage(v, serverNow);
+  const ctx = { v, act, movies, getMovies, nav, setTab, serverNow, openForehead: () => setForehead(true) };
+  const Panel = { movie: v.stage === 'planning' ? PickPanel : v.stage === 'seating' ? GuessPanel : RevealPanel, snacks: SnacksPanel, board: BoardPanel, games: GamesPanel, family: FamilyPanel }[tab] || PickPanel;
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Screen onBack={nav.home} bottomPad={110} scrollRef={scrollRef}>
+        <Hero v={v} st={st} now={serverNow} />
+        <Panel {...ctx} />
+      </Screen>
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: 'rgba(18,13,11,0.97)', borderTopWidth: 1, borderColor: t.line, paddingTop: 6, paddingBottom: insets.bottom + 6, paddingHorizontal: 6 }}>
+        {tabs.map((x) => {
+          const on = x.id === tab;
+          return (
+            <Pressable key={x.id} accessibilityRole="tab" accessibilityState={{ selected: on }}
+              onPress={() => { buzz.tap(); setTab(x.id); scrollRef.current?.scrollTo({ y: 0, animated: false }); }}
+              style={{ flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 10, backgroundColor: on ? 'rgba(244,182,63,0.1)' : 'transparent' }}>
+              <Text style={{ fontSize: 20, opacity: on ? 1 : 0.55 }}>{x.ic}</Text>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 10, letterSpacing: 0.5, color: on ? t.goldSoft : t.muted, textAlign: 'center' }} numberOfLines={1}>{x.label.toUpperCase()}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Modal visible={forehead} animationType="slide" onRequestClose={() => setForehead(false)} supportedOrientations={['portrait']}>
+        {forehead ? <ForeheadFlicks movies={movies || []} onClose={() => setForehead(false)} /> : null}
+      </Modal>
+    </View>
+  );
+}
+
+// ---------- Countdown hero ----------
+function Hero({ v, st, now }) {
+  const accent = t.stage[st];
+  const target = st === 'planning' ? v.arriveAt : v.startAt;
+  let diff = Math.max(0, target - now);
+  const dd = Math.floor(diff / 864e5); diff -= dd * 864e5;
+  const hh = Math.floor(diff / 36e5); diff -= hh * 36e5;
+  const mm = Math.floor(diff / 6e4); diff -= mm * 6e4;
+  const ss = Math.floor(diff / 1e3);
+  const labels = { planning: 'COMING SOON', seating: 'NOW SEATING', previews: 'PREVIEWS', showtime: 'NOW SHOWING' };
+  const countLabel = { planning: 'DOORS OPEN IN', seating: 'SHOWTIME IN', previews: 'FIND YOUR SEAT! SHOWTIME IN' }[st];
+  const idx = ['planning', 'seating', 'previews', 'showtime'].indexOf(st);
+  const unit = (n, l) => (
+    <View key={l} style={{ backgroundColor: '#140808', borderRadius: 8, paddingTop: 6, paddingBottom: 4, minWidth: 62, alignItems: 'center' }}>
+      <Text style={{ fontFamily: fonts.num, fontSize: 50, lineHeight: 52, color: accent, textShadowColor: accent, textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } }}>{n}</Text>
+      <Text style={{ fontFamily: fonts.bodySemi, fontSize: 10, letterSpacing: 1.5, color: t.muted }}>{l}</Text>
+    </View>
+  );
+  return (
+    <Marquee fast={st === 'previews'}>
+      <View style={{ backgroundColor: st === 'previews' && Math.floor(now / 1000) % 2 ? accent : t.ink, borderRadius: 3, paddingHorizontal: 14, paddingTop: 3 }}>
+        <Text style={{ fontFamily: fonts.num, fontSize: 18, letterSpacing: 6, color: t.redDeep }}>{labels[st]}</Text>
+      </View>
+      <Text style={{ fontFamily: fonts.display, fontSize: 28, color: t.bulb, textAlign: 'center', marginTop: 12, textShadowColor: 'rgba(255,200,100,0.5)', textShadowRadius: 12, textShadowOffset: { width: 0, height: 0 } }}>{v.title}</Text>
+      {st === 'showtime' ? (
+        <Text style={{ fontFamily: fonts.bodySemi, color: t.goldSoft, letterSpacing: 2, fontSize: 13, marginTop: 14, textAlign: 'center' }}>🍿 LIGHTS DOWN — ENJOY THE SHOW 🍿</Text>
+      ) : (
+        <>
+          <Text style={{ fontFamily: fonts.bodySemi, color: t.goldSoft, letterSpacing: 2.5, fontSize: 12, marginTop: 14 }}>{countLabel}</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            {dd ? unit(dd, 'DAYS') : null}
+            {unit(pad(hh), 'HRS')}{unit(pad(mm), 'MIN')}{unit(pad(ss), 'SEC')}
+          </View>
+        </>
+      )}
+      <Text style={{ fontFamily: fonts.body, color: t.ink, fontSize: 14, marginTop: 14, textAlign: 'center' }}>
+        {fmtDay(v.startAt)} · Arrive by <Text style={{ color: t.goldSoft, fontFamily: fonts.bodyBold }}>{fmtTime(v.arriveAt)}</Text> · Movie at <Text style={{ color: t.goldSoft, fontFamily: fonts.bodyBold }}>{fmtTime(v.startAt)}</Text>
+      </Text>
+      <View style={{ flexDirection: 'row', marginTop: 16, alignSelf: 'stretch' }}>
+        {['Planning', 'Doors open', 'Previews', 'Showtime'].map((l, i) => (
+          <View key={l} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
+            <View style={[{ width: 13, height: 13, borderRadius: 7, borderWidth: 2, borderColor: '#2a0507' }, i <= idx ? { backgroundColor: t.bulb, shadowColor: t.bulbGlow, shadowOpacity: 1, shadowRadius: 6 } : { backgroundColor: t.bulbOff }]} />
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 9, letterSpacing: 0.8, color: i <= idx ? t.ink : t.muted }}>{l.toUpperCase()}</Text>
+          </View>
+        ))}
+      </View>
+    </Marquee>
+  );
+}
+
+// ---------- Movie: secret pick ----------
+function PickPanel({ v, act, movies }) {
+  const [q, setQ] = useState('');
+  const [sheet, setSheet] = useState(null);
+  const { width } = useWindowDimensions();
+  const cols = Math.min(width, 600) < 380 ? 2 : 3;
+  const tile = (Math.min(width, 600) - 32 - (cols - 1) * 10) / cols;
+  const list = (movies || []).filter((m) => !q.trim() || m.title.toLowerCase().includes(q.trim().toLowerCase()) || m.genre.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <View style={{ gap: 16 }}>
+      <Ticket kicker="THE SECRET BUCKET" big={`${v.pickCount} / ${v.members.length}`}>{v.pickCount === v.members.length ? 'Everyone has picked!' : 'people have dropped in a pick'}</Ticket>
+      {v.myPick ? (
+        <Card>
+          <H3>YOUR SECRET PICK</H3>
+          <View style={{ flexDirection: 'row', gap: 14 }}>
+            <View style={{ width: 104 }}><Poster movie={v.myPick} selected /></View>
+            <View style={{ flex: 1, gap: 8 }}>
+              <P small muted>Only you can see this. You can change it until doors open at {fmtTime(v.arriveAt)}.</P>
+              <P small muted>If someone else picks the same movie, it jumps to the top!</P>
+            </View>
+          </View>
+        </Card>
+      ) : <Notice><P>Pick the movie <B>you</B> want to watch. Nobody else will see your choice — at showtime the bucket is drawn.</P></Notice>}
+      <Field value={q} onChangeText={setQ} placeholder="Search movies…" returnKeyType="search" />
+      {!movies ? <P muted>Loading movies…</P> : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {list.map((m) => (
+            <Poster key={m.id} movie={m} style={{ width: tile }} selected={v.myPick?.id === m.id}
+              badge={v.isHost && m.access && m.access.type !== 'included' ? `$${m.access.price}` : ''}
+              onPress={() => { buzz.tap(); setSheet(m); }} />
+          ))}
+          {!list.length ? <P muted>No movies match that search.</P> : null}
+        </View>
+      )}
+      <Modal visible={!!sheet} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
+        {sheet ? <PickSheet movie={sheet} v={v} onClose={() => setSheet(null)} onPick={async () => {
+          if (await act('pick', { movieId: sheet.id })) { buzz.success(); setSheet(null); toast('Your secret pick is in! 🤫'); }
+        }} /> : null}
+      </Modal>
+    </View>
+  );
+}
+
+function PickSheet({ movie, v, onClose, onPick }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
+      <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close" />
+      <View style={{ backgroundColor: t.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderColor: t.line, padding: 16, paddingBottom: insets.bottom + 16, gap: 14, maxWidth: 600, width: '100%', alignSelf: 'center' }}>
+        <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: t.line }} />
+        <Poster movie={movie} big />
+        <P>{movie.blurb}</P>
+        {v.isHost && movie.access ? <P small muted>Host-only: {movie.access.type === 'included' ? `included with ${movie.access.serviceName}` : `${movie.access.type} for $${movie.access.price} on ${movie.access.serviceName}`}</P> : null}
+        <Button title="Drop it in the bucket" icon="🎟️" onPress={onPick} />
+        <Button title="Close" kind="ghost" onPress={onClose} />
+      </View>
+    </View>
+  );
+}
+
+// ---------- Search list used for guessing ----------
+function MovieSearch({ movies, onChoose, placeholder }) {
+  const [q, setQ] = useState('');
+  const list = q.trim() ? (movies || []).filter((m) => m.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
+  return (
+    <View style={{ gap: 6 }}>
+      <Field value={q} onChangeText={setQ} placeholder={placeholder} autoCorrect={false} />
+      {list.map((m) => (
+        <Pressable key={m.id} onPress={() => { setQ(''); onChoose(m); }} style={{ backgroundColor: t.bg2, borderWidth: 1, borderColor: t.line, borderRadius: 10, padding: 13 }}>
+          <Text style={{ fontFamily: fonts.bodyMed, color: t.ink, fontSize: 15 }}>{m.title} <Text style={{ color: t.muted, fontSize: 13 }}>({m.year})</Text></Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function Leaderboard({ lb }) {
+  if (!lb?.length) return null;
+  return (
+    <Card style={{ gap: 0 }}>
+      <H3 style={{ marginBottom: 4 }}>LEADERBOARD</H3>
+      {lb.map((p, i) => (
+        <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderTopWidth: i ? 1 : 0, borderColor: t.line, borderStyle: 'dashed' }}>
+          <Text style={{ fontFamily: fonts.num, fontSize: 26, color: t.gold, width: 28, textAlign: 'center' }}>{i + 1}</Text>
+          <Text style={{ flex: 1, fontFamily: fonts.bodySemi, color: t.ink, fontSize: 16 }}>{p.name}</Text>
+          {p.solved ? <Pill tone="good">Got it</Pill> : null}
+          <Pill tone="gold">{p.points} pts</Pill>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+// ---------- Movie: guess the movie (doors open) ----------
+function GuessPanel({ v, act, movies }) {
+  const g = v.guess;
+  const host = v.isHost && v.hostInfo ? (
+    <Notice><P><B>Host heads-up:</B> tonight's movie is on <B>{v.hostInfo.serviceName}</B>{v.hostInfo.type !== 'included' ? <> — it's a <B>{v.hostInfo.type} for ${v.hostInfo.price}</B></> : null}. Get that app open on the TV! (We won't tell you which movie.)</P></Notice>
+  ) : null;
+  if (!g.available) {
+    return (
+      <View style={{ gap: 16 }}>
+        {host}
+        <Card>
+          <H3>NOBODY PICKED A MOVIE!</H3>
+          {v.isHost ? <><P muted>As the host, choose one for tonight:</P><MovieSearch movies={movies} placeholder="Search movies…" onChoose={(m) => act('host', { op: 'chooseWinner', movieId: m.id })} /></> : <P muted>The host will choose one.</P>}
+        </Card>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 16 }}>
+      {host}
+      <Ticket kicker="THE BUCKET HAS BEEN DRAWN" big="GUESS THE MOVIE">Clues unlock until showtime.</Ticket>
+      <Card>
+        {Array.from({ length: g.total }, (_, i) => {
+          const open = i < g.clues.length;
+          return (
+            <View key={i} style={{ flexDirection: 'row', gap: 10, backgroundColor: t.bg2, borderRadius: 10, padding: 11, alignItems: 'flex-start' }}>
+              <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: open ? t.gold : t.bulbOff, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontFamily: fonts.num, fontSize: 17, color: open ? t.onGold : t.muted, lineHeight: 22 }}>{i + 1}</Text>
+              </View>
+              <Text style={{ flex: 1, fontFamily: fonts.body, fontStyle: open ? 'normal' : 'italic', color: open ? t.ink : t.muted, fontSize: 15, lineHeight: 21 }}>
+                {open ? g.clues[i] : `Unlocks at ${fmtTime(g.clueTimes[i])}`}
+              </Text>
+            </View>
+          );
+        })}
+        {g.solved ? <Notice><P><B>You got it! +{g.points} points.</B> Keep it secret until showtime 🤐</P></Notice>
+          : g.triedThisClue ? <Notice tone="red"><P>{g.lastTry ? `“${g.lastTry.title}” isn't it. ` : ''}Wait for the next clue to guess again.</P></Notice>
+            : <>
+              <P small muted>One guess per clue. The earlier you get it, the more points ({g.total + 1 - g.level} points right now).</P>
+              <MovieSearch movies={movies} placeholder="Type your guess…" onChoose={async (m) => {
+                const nv = await act('guess', { movieId: m.id });
+                if (nv?.guess?.solved) { buzz.success(); toast('🎉 Correct!'); } else if (nv) toast('Not that one…', true);
+              }} />
+            </>}
+      </Card>
+      <Leaderboard lb={g.leaderboard} />
+    </View>
+  );
+}
+
+// ---------- Movie: the reveal ----------
+function RevealPanel({ v }) {
+  const [curtain] = useState(() => new Animated.Value(0));
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    Animated.timing(curtain, { toValue: 1, duration: 1800, delay: 400, useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [curtain]);
+  if (!v.winner) return <Card><P center>No movie was chosen tonight.</P></Card>;
+  const why = {
+    majority: `${v.winnerVotes} of you picked this one — majority rules!`,
+    tie: `It was a tie! ${v.winnerVotes} votes each — this one won the coin flip.`,
+    random: `Drawn at random from ${v.totalPicks} secret pick${v.totalPicks === 1 ? '' : 's'}.`,
+    host: 'Chosen by the host.',
+  }[v.drawMethod] || '';
+  const half = w / 2 + 2;
+  const stripes = (
+    <View style={{ flex: 1, flexDirection: 'row' }}>
+      {Array.from({ length: 14 }, (_, i) => <View key={i} style={{ flex: 1, backgroundColor: ['#7a0c12', '#a8141c', '#5e080c'][i % 3] }} />)}
+    </View>
+  );
+  return (
+    <View style={{ gap: 16 }}>
+      <View style={{ borderRadius: 14, overflow: 'hidden' }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+        <Poster movie={v.winner} big />
+        {w ? <>
+          <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: half, transform: [{ translateX: curtain.interpolate({ inputRange: [0, 1], outputRange: [0, -half] }) }] }}>{stripes}</Animated.View>
+          <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: half, transform: [{ translateX: curtain.interpolate({ inputRange: [0, 1], outputRange: [0, half] }) }] }}>{stripes}</Animated.View>
+        </> : null}
+      </View>
+      <Card style={{ alignItems: 'center' }}>
+        <Text style={{ fontSize: 22, letterSpacing: 6 }}>🎉🍿🎬🍿🎉</Text>
+        <H2 style={{ textAlign: 'center' }}>{v.winner.title}</H2>
+        <P muted center>{why}</P>
+        <P center>{v.winner.blurb}</P>
+        {v.isHost && v.hostInfo ? <>
+          <Button style={{ alignSelf: 'stretch' }} title={`Open in ${v.hostInfo.serviceName}`} icon="▶" onPress={() => Linking.openURL(v.hostInfo.openUrl)} />
+          {v.hostInfo.type !== 'included' ? <P small muted>This one is a {v.hostInfo.type} for ${v.hostInfo.price}.</P> : null}
+        </> : null}
+      </Card>
+      <Leaderboard lb={v.guess?.leaderboard} />
+    </View>
+  );
+}
+
+// ---------- Snacks ----------
+function Row({ children, first }) {
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderTopWidth: first ? 0 : 1, borderColor: t.line, borderStyle: 'dashed' }}>{children}</View>;
+}
+function AddRow({ placeholder, button, onAdd }) {
+  const [val, setVal] = useState('');
+  const submit = async () => { if (val.trim() && await onAdd(val)) setVal(''); };
+  return (
+    <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+      <TextInput value={val} onChangeText={setVal} onSubmitEditing={submit} returnKeyType="done" maxLength={50} placeholder={placeholder} placeholderTextColor="#8a7760"
+        style={{ flex: 1, backgroundColor: t.bg2, borderWidth: 1.5, borderColor: t.line, color: t.ink, borderRadius: 10, paddingHorizontal: 14, minHeight: 48, fontFamily: fonts.bodyMed, fontSize: 16 }} />
+      <Button title={button} kind="red" small onPress={submit} />
+    </View>
+  );
+}
+
+function SnacksPanel({ v, act }) {
+  const open = v.snacks.filter((x) => !x.claimedBy), taken = v.snacks.filter((x) => x.claimedBy);
+  return (
+    <View style={{ gap: 16 }}>
+      <H2>Snack sign-up</H2>
+      <P small muted>Claim what you'll bring so nobody doubles up.</P>
+      <AddRow placeholder="Add a snack idea…" button="Add" onAdd={(name) => act('snack', { op: 'add', name })} />
+      <Card style={{ gap: 0 }}>
+        <H3 style={{ marginBottom: 4 }}>UP FOR GRABS</H3>
+        {open.length ? open.map((x, i) => (
+          <Row key={x.id} first={!i}>
+            <Text style={{ flex: 1, fontFamily: fonts.bodySemi, color: t.ink, fontSize: 16 }}>{x.name}</Text>
+            {v.isHost ? <Button title="✕" kind="ghost" small onPress={() => act('snack', { op: 'remove', id: x.id })} /> : null}
+            <Button title="I'll bring it" small onPress={async () => { if (await act('snack', { op: 'claim', id: x.id })) buzz.success(); }} />
+          </Row>
+        )) : <P muted>Everything is claimed! Add more above.</P>}
+      </Card>
+      {taken.length ? (
+        <Card style={{ gap: 0 }}>
+          <H3 style={{ marginBottom: 4 }}>WHO'S BRINGING WHAT</H3>
+          {taken.map((x, i) => (
+            <Row key={x.id} first={!i}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: fonts.bodySemi, color: t.muted, fontSize: 16, textDecorationLine: 'line-through', textDecorationColor: t.red }}>{x.name}</Text>
+                <Text style={{ fontFamily: fonts.body, color: t.muted, fontSize: 13 }}>{x.mine ? 'You' : x.claimedBy}</Text>
+              </View>
+              {x.mine ? <Button title="Undo" kind="ghost" small onPress={() => act('snack', { op: 'unclaim', id: x.id })} /> : <Pill tone="good">Covered</Pill>}
+            </Row>
+          ))}
+        </Card>
+      ) : null}
+    </View>
+  );
+}
+
+// ---------- Board games ----------
+function BoardPanel({ v, act }) {
+  return (
+    <View style={{ gap: 16 }}>
+      <H2>Board game vote</H2>
+      <P small muted>Suggest a game, or tap “I'm in” on someone else's. Most votes rises to the top.</P>
+      <AddRow placeholder="e.g. Uno, Clue, Pictionary" button="Suggest" onAdd={(name) => act('boardgame', { op: 'add', name })} />
+      <Card style={{ gap: 0 }}>
+        {v.boardGames.length ? v.boardGames.map((g, i) => (
+          <Row key={g.id} first={!i}>
+            <Text style={{ fontFamily: fonts.num, fontSize: 30, color: t.gold, width: 30, textAlign: 'center' }}>{g.votes}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.bodySemi, color: t.ink, fontSize: 16 }}>{i === 0 ? '👑 ' : ''}{g.name}</Text>
+              <Text style={{ fontFamily: fonts.body, color: t.muted, fontSize: 13 }}>{g.voters.join(', ')}</Text>
+            </View>
+            {v.isHost ? <Button title="✕" kind="ghost" small onPress={() => act('boardgame', { op: 'remove', id: g.id })} /> : null}
+            <Button title={g.mine ? 'Leave' : "I'm in"} kind={g.mine ? 'ghost' : 'gold'} small onPress={() => act('boardgame', { op: 'vote', id: g.id })} />
+          </Row>
+        )) : <P muted>No games suggested yet.</P>}
+      </Card>
+    </View>
+  );
+}
+
+// ---------- Games ----------
+function GamesPanel({ v, setTab, openForehead, getMovies }) {
+  return (
+    <View style={{ gap: 16 }}>
+      <H2>Party games</H2>
+      <Card>
+        <H3>🤳 FOREHEAD FLICKS</H3>
+        <P small muted>Hold the phone on your forehead facing everyone. They act out the movie — you guess! Tilt down when you get it, tilt up to pass. 60 seconds.</P>
+        <Button title="Play" onPress={async () => { await getMovies(); openForehead(); }} />
+      </Card>
+      <Card>
+        <H3>🕵️ GUESS TONIGHT'S MOVIE</H3>
+        <P small muted>{v.stage === 'planning' ? `Unlocks when doors open at ${fmtTime(v.arriveAt)}. Clues about the winning movie appear one by one — guess early for more points.` : "It's on! Head to the Movie tab."}</P>
+        {v.stage !== 'planning' ? <Button title="Go guess" kind="red" onPress={() => setTab('movie')} /> : null}
+      </Card>
+      <Card><H3>🛒 MORE GAMES</H3><P small muted>Coming soon: more games to unlock.</P></Card>
+    </View>
+  );
+}
+
+// ---------- Family / invite ----------
+function FamilyPanel({ v, act }) {
+  const link = `${API_URL}/#/join/${v.code}`;
+  const msg = `You're invited to ${v.title}! Arrive by ${fmtTime(v.arriveAt)} on ${fmtDay(v.startAt)}. Open the Good Reel Hunting app and enter code ${v.code} — or join on the web: ${link}`;
+  return (
+    <View style={{ gap: 16 }}>
+      <Ticket kicker="INVITE CODE" big={v.code} style={{ alignItems: 'center' }}>
+        <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.onInk, textAlign: 'center' }}>{link}</Text>
+      </Ticket>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Button style={{ flex: 1 }} title="Share invite" onPress={async () => {
+          if (Platform.OS === 'web') { await Clipboard.setStringAsync(msg); toast('Invite copied — paste it in a text!'); return; }
+          try { await Share.share({ message: msg }); } catch { /* cancelled */ }
+        }} />
+        <Button style={{ flex: 1 }} title="Copy code" kind="ghost" onPress={async () => { await Clipboard.setStringAsync(v.code); toast('Code copied!'); }} />
+      </View>
+      <Card style={{ gap: 0 }}>
+        <H3 style={{ marginBottom: 4 }}>WHO'S COMING ({v.members.length})</H3>
+        {v.members.map((m, i) => (
+          <Row key={i} first={!i}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.bodySemi, color: t.ink, fontSize: 16 }}>{m.name}{m.isMe ? ' (you)' : ''}</Text>
+              <Text style={{ fontFamily: fonts.body, color: t.muted, fontSize: 13 }}>{m.isHost ? 'Host' : 'Guest'}</Text>
+            </View>
+            {v.stage === 'planning' ? (m.picked ? <Pill tone="good">Picked ✓</Pill> : <Pill>Not yet</Pill>) : null}
+          </Row>
+        ))}
+      </Card>
+      {v.isHost ? (
+        <Card>
+          <H3>HOST SETTINGS</H3>
+          <P small muted>Services: {v.settings.services.join(', ') || 'none'}{'\n'}Paid movies: {v.settings.allowPaid ? `yes, ${v.settings.priceCap === 'any' ? 'any price' : `up to $${v.settings.priceCap}`}` : 'no'}</P>
+          <P small muted>Testing it out? Skip ahead:</P>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button style={{ flex: 1 }} small kind="ghost" title="Open doors now" disabled={v.stage !== 'planning'}
+              onPress={() => confirmAsk('Open doors now?', 'This locks everyone\'s picks.', () => act('host', { op: 'openDoors' }))} />
+            <Button style={{ flex: 1 }} small kind="red" title="Start movie now" disabled={v.stage === 'showtime'}
+              onPress={() => confirmAsk('Start the movie now?', 'This reveals the movie to everyone.', () => act('host', { op: 'startNow' }))} />
+          </View>
+        </Card>
+      ) : <P small muted center>Hosted by {v.hostName}</P>}
+    </View>
+  );
+}

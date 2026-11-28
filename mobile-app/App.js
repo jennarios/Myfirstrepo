@@ -1,0 +1,55 @@
+import { useEffect, useState, useCallback } from 'react';
+import { View, BackHandler, StyleSheet } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useFonts } from 'expo-font';
+import { Limelight_400Regular } from '@expo-google-fonts/limelight/400Regular';
+import { BebasNeue_400Regular } from '@expo-google-fonts/bebas-neue/400Regular';
+import { WorkSans_400Regular } from '@expo-google-fonts/work-sans/400Regular';
+import { WorkSans_500Medium } from '@expo-google-fonts/work-sans/500Medium';
+import { WorkSans_600SemiBold } from '@expo-google-fonts/work-sans/600SemiBold';
+import { WorkSans_700Bold } from '@expo-google-fonts/work-sans/700Bold';
+import { t } from './src/theme';
+import { ToastHost } from './src/components';
+import HomeScreen from './src/screens/HomeScreen';
+import HostScreen from './src/screens/HostScreen';
+import JoinScreen from './src/screens/JoinScreen';
+import NightScreen from './src/screens/NightScreen';
+
+const SCREENS = { home: HomeScreen, host: HostScreen, join: JoinScreen, night: NightScreen };
+
+export default function App() {
+  const [fontsLoaded] = useFonts({ Limelight_400Regular, BebasNeue_400Regular, WorkSans_400Regular, WorkSans_500Medium, WorkSans_600SemiBold, WorkSans_700Bold });
+  const [stack, setStack] = useState([{ name: 'home', params: {} }]);
+
+  const nav = {
+    push: (name, params = {}) => setStack((st) => [...st, { name, params }]),
+    replace: (name, params = {}) => setStack((st) => [...st.slice(0, -1), { name, params }]),
+    home: () => setStack([{ name: 'home', params: {} }]),
+    back: () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st)),
+    canGoBack: stack.length > 1,
+  };
+
+  const onBack = useCallback(() => {
+    if (stack.length > 1) { setStack((st) => st.slice(0, -1)); return true; }
+    return false;
+  }, [stack.length]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
+    return () => sub.remove();
+  }, [onBack]);
+
+  const top = stack[stack.length - 1];
+  const Screen = SCREENS[top.name];
+  return (
+    <SafeAreaProvider>
+      <View style={styles.root}>
+        <StatusBar style="light" />
+        {fontsLoaded ? <Screen key={stack.length + top.name} nav={nav} params={top.params} /> : null}
+        <ToastHost />
+      </View>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: t.bg } });
