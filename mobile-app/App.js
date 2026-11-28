@@ -17,6 +17,7 @@ import HostScreen from './src/screens/HostScreen';
 import JoinScreen from './src/screens/JoinScreen';
 import NightScreen from './src/screens/NightScreen';
 import ForeheadFlicks from './src/screens/ForeheadFlicks';
+import { setupNotifications, onReminderTap } from './src/notifications';
 
 // Forehead Flicks is a full screen (not a pop-up) so it can turn sideways on iPhone.
 const ForeheadScreen = ({ nav, params }) => <ForeheadFlicks movies={params.movies || []} onClose={nav.back} />;
@@ -25,6 +26,12 @@ const SCREENS = { home: HomeScreen, host: HostScreen, join: JoinScreen, night: N
 export default function App() {
   const [fontsLoaded] = useFonts({ Limelight_400Regular, BebasNeue_400Regular, WorkSans_400Regular, WorkSans_500Medium, WorkSans_600SemiBold, WorkSans_700Bold });
   const [stack, setStack] = useState([{ name: 'home', params: {} }]);
+
+  // Reminders: show them, and open the right movie night when one is tapped.
+  useEffect(() => {
+    setupNotifications();
+    return onReminderTap((id) => setStack([{ name: 'home', params: {} }, { name: 'night', params: { id } }]));
+  }, []);
 
   // The app stays upright; only Forehead Flicks turns sideways.
   useEffect(() => {

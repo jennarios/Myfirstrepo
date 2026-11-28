@@ -3,8 +3,9 @@ import { View, Text, Pressable, Modal, Share, Alert, Platform, Animated, Linking
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import Screen from '../Screen';
-import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poster, toast, buzz } from '../components';
+import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poster, Toggle, toast, buzz } from '../components';
 import { api, local, API_URL } from '../api';
+import { askPermission, scheduleReminders, remindersOn, setRemindersOn, cancelReminders } from '../notifications';
 import { fmtDay, fmtTime, pad, metaLine, money, moneyWords } from '../format';
 import { t, fonts } from '../theme';
 
@@ -38,6 +39,8 @@ export default function NightScreen({ nav, params }) {
   const [tab, setTab] = useState(params.justCreated ? 'family' : 'movie');
   const [movies, setMovies] = useState(null);
   const scrollRef = useRef(null);
+  const reminderKey = useRef('');
+  const asked = useRef(false);
   const lastStage = useRef(null);
   const bumping = useRef(false);
 
@@ -51,6 +54,15 @@ export default function NightScreen({ nav, params }) {
     }
     lastStage.current = nv.stage;
     setV(nv);
+    // (Re)schedule reminders when anything they mention changes.
+    const key = JSON.stringify([nv.arriveAt, nv.startAt, nv.title, nv.stage, nv.myPick?.id, (nv.snacks || []).filter((x) => x.mine).map((x) => x.name)]);
+    if (key !== reminderKey.current) {
+      reminderKey.current = key;
+      (async () => {
+        if (!asked.current && nv.stage !== 'showtime') { asked.current = true; await askPermission(); }
+        await scheduleReminders(nv);
+      })();
+    }
     local.saveNight(id, { title: nv.title, startAt: nv.startAt, isHost: nv.isHost });
   }, [id]);
 
@@ -106,7 +118,7 @@ export default function NightScreen({ nav, params }) {
 
   const tabs = TABS.filter((x) => !x.feature || v.features[x.feature]);
   const st = displayStage(v, serverNow);
-  const ctx = { v, act, movies, getMovies, fetchMovies, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }) };
+  const ctx = { v, act, movies, getMovies, fetchMovies, rescheduleReminders: () => { reminderKey.current = ''; load(); }, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }) };
   const Panel = { movie: v.stage === 'planning' ? PickPanel : v.stage === 'seating' ? GuessPanel : RevealPanel, snacks: SnacksPanel, board: BoardPanel, games: GamesPanel, family: FamilyPanel }[tab] || PickPanel;
 
   return (
@@ -542,7 +554,24 @@ function GamesPanel({ v, setTab, openForehead, getMovies }) {
 }
 
 // ---------- Family / invite ----------
-function FamilyPanel({ v, act }) {
+function RemindersCard({ v, rescheduleReminders }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => { remindersOn(v.id).then(setOn); }, [v.id]);
+  if (Platform.OS === 'web' || v.stage === 'showtime') return null;
+  return (
+    <Card>
+      <Toggle on={on} title="Reminders on this phone" sub="Day before, 1 hour before doors, doors open, 10 minutes to showtime, and the reveal"
+        onChange={async (val) => {
+          setOn(val);
+          await setRemindersOn(v.id, val);
+          if (val) { const ok = await askPermission(); if (!ok) toast('Turn on notifications for Expo Go / Good Reel Hunting in iPhone Settings.', true); rescheduleReminders(); }
+          else { await cancelReminders(v.id); toast('Reminders off for this night.'); }
+        }} />
+    </Card>
+  );
+}
+
+function FamilyPanel({ v, act, rescheduleReminders }) {
   const link = `${API_URL}/#/join/${v.code}`;
   const msg = `You're invited to ${v.title}! Arrive by ${fmtTime(v.arriveAt)} on ${fmtDay(v.startAt)}. Open the Good Reel Hunting app and enter code ${v.code} — or join on the web: ${link}`;
   return (
@@ -557,6 +586,7 @@ function FamilyPanel({ v, act }) {
         }} />
         <Button style={{ flex: 1 }} title="Copy code" kind="ghost" onPress={async () => { await Clipboard.setStringAsync(v.code); toast('Code copied!'); }} />
       </View>
+      <RemindersCard v={v} rescheduleReminders={rescheduleReminders} />
       <Card>
         <H3>📺 SHOW IT ON THE TV</H3>
         <P small muted>On your TV's web browser, go to <B>{API_URL.replace(/^https?:\/\//, '')}/tv</B> and enter code <B>{v.code}</B>. Or open TV mode on this phone and AirPlay it to the TV.</P>
