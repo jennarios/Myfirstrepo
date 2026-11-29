@@ -473,7 +473,7 @@ function renderNight(id) {
     const close = () => ov.remove();
     $('[data-x]', ov).addEventListener('click', close);
     $('[data-go]', ov).addEventListener('click', async () => {
-      if (await act('pick', { movieId: mv.id })) { close(); toast('Your secret pick is in! 🤫'); setTimeout(() => upNext('pick'), 500); }
+      if (await act('pick', { movieId: mv.id })) { close(); if (local.nights()[id]?.flowDone) toast('Your secret pick is in! 🤫'); else setTimeout(() => upNext('pick'), 400); }
     });
   }
 

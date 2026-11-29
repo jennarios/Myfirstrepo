@@ -40,97 +40,108 @@ export function AdmitTicket({ v }) {
   );
 }
 
-// ---------- the guide ----------
-function steps(v) {
-  const arrive = fmtTime(v.arriveAt), start = fmtTime(v.startAt);
-  const list = [{ kind: 'ticket' }];
-  if (v.isHost) list.push({ icon: '📨', title: 'Invite your family', body: `Share your invite code ${v.code}. Everyone who joins gets their own ticket and can play along.`, action: { label: 'Share invite', tab: 'family' } });
-  list.push({ icon: '🤫', title: 'Pick your secret movie', body: 'Browse and drop one movie in the bucket. Nobody can see your pick — not even the host. If two or more people pick the same movie, it wins!' });
-  if (v.features.snacks) list.push({ kind: 'snacks' });
-  if (v.features.boardGames) list.push({ icon: '🎲', title: 'Vote on a board game', body: 'Suggest a game for while everyone arrives, or tap “I\'m in” on someone else\'s. The most votes wins.' });
-  list.push({ icon: '⏰', title: `Arrive by ${arrive}`, body: `Watch the countdown! At ${arrive} the doors open and everyone's picks are locked in. We'll send you a reminder.` });
-  if (v.features.games) list.push({ icon: '🕵️', title: 'Guess the movie', body: 'Once doors open, clues about the winning movie appear one at a time. Guess early for more points — and try Forehead Flicks in the Games tab!' });
-  list.push({ icon: '🎬', title: 'Showtime!', body: v.isHost
-    ? `At ${start} everyone gets a 10-second countdown, then the movie is revealed — automatically. You'll get a button to open it in your streaming app. Want it on the big screen? Use TV mode in the Family tab.`
-    : `At ${start} everyone gets a 10-second countdown, then the movie is revealed. Grab your snack and get comfy!` });
-  return list;
+// ---------- the intro: your ticket, then tonight's plan ----------
+function planItems(v) {
+  const items = [];
+  if (v.isHost) items.push({ icon: '📨', text: 'Invite your family', sub: `Share code ${v.code}` });
+  items.push({ icon: '🤫', text: 'Pick your secret movie', sub: 'Nobody sees it. Same picks win!' });
+  if (v.features.snacks) items.push({ icon: '🍿', text: 'Bring a snack', sub: 'Optional' });
+  if (v.features.boardGames) items.push({ icon: '🎲', text: 'Vote on a board game', sub: 'Optional' });
+  items.push({ icon: '⏰', text: `Arrive by ${fmtTime(v.arriveAt)}`, sub: `${fmtDay(v.arriveAt)} — picks lock when doors open` });
+  items.push({ icon: '🎬', text: `Showtime at ${fmtTime(v.startAt)}`, sub: v.features.games ? 'Guess the movie from clues, then the big reveal' : 'Countdown, then the big reveal' });
+  return items;
 }
 
-export function WelcomeGuide({ visible, v, act, onClose, onGoTab }) {
+export function WelcomeGuide({ visible, v, onClose, onStart }) {
   const insets = useSafeAreaInsets();
   const [i, setI] = useState(0);
   const [pop] = useState(() => new Animated.Value(0));
-  const list = steps(v);
-  const idx = Math.min(i, list.length - 1);
-  const st = list[idx];
-  const last = idx === list.length - 1;
-  const go = (n) => { buzz.tap(); setI(Math.max(0, Math.min(list.length - 1, n))); };
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy),
-    onPanResponderRelease: (_, g) => { if (g.dx < -50) setI((x) => x + 1); else if (g.dx > 50) setI((x) => Math.max(0, x - 1)); },
+    onPanResponderRelease: (_, g) => { if (g.dx < -50) setI(1); else if (g.dx > 50) setI(0); },
   })).current;
-  const finish = () => { setI(0); onClose(); };
-
-  let content;
-  if (st.kind === 'ticket') {
-    content = (
-      <View style={{ gap: 18 }}>
-        <Animated.View onLayout={() => Animated.spring(pop, { toValue: 1, useNativeDriver: true, friction: 6 }).start()}
-          style={{ transform: [{ translateY: pop.interpolate({ inputRange: [0, 1], outputRange: [60, 0] }) }, { rotate: pop.interpolate({ inputRange: [0, 1], outputRange: ['-6deg', '0deg'] }) }], opacity: pop }}>
-          <AdmitTicket v={v} />
-        </Animated.View>
-        <H2 style={{ textAlign: 'center' }}>{v.isHost ? 'You\'re hosting!' : 'You\'re in! 🎉'}</H2>
-        <P muted center>Here's your ticket. Swipe through to see how tonight works.</P>
-      </View>
-    );
-  } else if (st.kind === 'snacks') {
-    const open = (v.snacks || []).filter((x) => !x.claimedBy).slice(0, 6);
-    const mine = (v.snacks || []).filter((x) => x.mine);
-    content = (
-      <View style={{ gap: 12 }}>
-        <Text style={{ fontSize: 60, textAlign: 'center' }}>🍿</Text>
-        <H2 style={{ textAlign: 'center' }}>Wanna bring a snack?</H2>
-        <P muted center>Totally optional. Claim one and it's crossed off for everyone else.</P>
-        {mine.length ? <View style={{ alignItems: 'center' }}><Pill tone="good">{`You're bringing ${mine.map((x) => x.name).join(' & ')}`}</Pill></View> : null}
-        {open.length ? open.map((x) => (
-          <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderColor: t.line, borderStyle: 'dashed' }}>
-            <Text style={{ flex: 1, fontFamily: fonts.bodySemi, fontSize: 16, color: t.ink }}>{x.name}</Text>
-            <Button small title="I'll bring it" onPress={async () => { if (await act('snack', { op: 'claim', id: x.id })) { buzz.success(); toast('Thanks! 🍿'); go(idx + 1); } }} />
-          </View>
-        )) : <P muted center>Everything is claimed — you can add more in the Snacks tab.</P>}
-      </View>
-    );
-  } else {
-    content = (
-      <View style={{ gap: 12 }}>
-        <Text style={{ fontSize: 64, textAlign: 'center' }}>{st.icon}</Text>
-        <H2 style={{ textAlign: 'center' }}>{st.title}</H2>
-        <P center style={{ fontSize: 17, lineHeight: 25 }}>{st.body}</P>
-        {st.action ? <Button kind="ghost" title={st.action.label} onPress={() => { finish(); onGoTab(st.action.tab); }} /> : null}
-      </View>
-    );
-  }
-
+  const start = () => { setI(0); onClose(); onStart(); };
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={finish}>
+    <Modal visible={visible} animationType="fade" onRequestClose={start}>
       <View {...pan.panHandlers} style={{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top + 10, paddingBottom: insets.bottom + 16, paddingHorizontal: 18 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ fontFamily: fonts.body, color: t.muted, fontSize: 14 }}>{idx + 1} of {list.length}</Text>
-          <Pressable onPress={finish} hitSlop={12} accessibilityRole="button"><Text style={{ fontFamily: fonts.bodySemi, color: t.muted, fontSize: 15 }}>Skip</Text></Pressable>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+          <Pressable onPress={start} hitSlop={12} accessibilityRole="button"><Text style={{ fontFamily: fonts.bodySemi, color: t.muted, fontSize: 15 }}>Skip</Text></Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 16, maxWidth: 520, width: '100%', alignSelf: 'center' }}>
-          {content}
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 16, maxWidth: 520, width: '100%', alignSelf: 'center', gap: 14 }}>
+          {i === 0 ? (
+            <>
+              <Animated.View onLayout={() => Animated.spring(pop, { toValue: 1, useNativeDriver: true, friction: 6 }).start()}
+                style={{ transform: [{ translateY: pop.interpolate({ inputRange: [0, 1], outputRange: [60, 0] }) }, { rotate: pop.interpolate({ inputRange: [0, 1], outputRange: ['-6deg', '0deg'] }) }], opacity: pop }}>
+                <AdmitTicket v={v} />
+              </Animated.View>
+              <H2 style={{ textAlign: 'center', marginTop: 8 }}>{v.isHost ? 'You\'re hosting!' : 'You\'re in! 🎉'}</H2>
+              <P muted center>Here's your ticket to {v.title}.</P>
+            </>
+          ) : (
+            <>
+              <H2 style={{ textAlign: 'center' }}>Tonight's plan</H2>
+              {planItems(v).map((it, k) => (
+                <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: t.panel, borderWidth: 1, borderColor: t.line, borderRadius: 12, padding: 12 }}>
+                  <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: t.gold, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: fonts.num, fontSize: 17, color: t.onGold }}>{k + 1}</Text>
+                  </View>
+                  <Text style={{ fontSize: 24 }}>{it.icon}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: fonts.bodyBold, fontSize: 16, color: t.ink }}>{it.text}</Text>
+                    <Text style={{ fontFamily: fonts.body, fontSize: 13, color: t.muted }}>{it.sub}</Text>
+                  </View>
+                </View>
+              ))}
+            </>
+          )}
         </ScrollView>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 7, marginBottom: 14 }}>
-          {list.map((_, k) => <View key={k} style={{ height: 8, width: k === idx ? 22 : 8, borderRadius: 4, backgroundColor: k === idx ? t.gold : t.line }} />)}
+          {[0, 1].map((k) => <View key={k} style={{ height: 8, width: k === i ? 22 : 8, borderRadius: 4, backgroundColor: k === i ? t.gold : t.line }} />)}
         </View>
-        <View style={{ flexDirection: 'row', gap: 10, maxWidth: 520, width: '100%', alignSelf: 'center' }}>
-          {idx > 0 ? <Button style={{ flex: 1 }} kind="ghost" title="Back" onPress={() => go(idx - 1)} /> : null}
-          <Button style={{ flex: 1 }} title={last ? (v.myPick ? 'Let\'s go! 🎬' : 'Pick my movie 🎬') : st.kind === 'snacks' ? 'Maybe later →' : 'Next →'}
-            onPress={() => { if (last) { finish(); onGoTab('movie'); } else go(idx + 1); }} />
-        </View>
+        <Button style={{ maxWidth: 520, width: '100%', alignSelf: 'center' }} title={i === 0 ? 'See tonight\'s plan →' : 'Let\'s get started →'}
+          onPress={() => { buzz.tap(); if (i === 0) setI(1); else start(); }} />
       </View>
     </Modal>
+  );
+}
+
+// ---------- "Up next": one step at a time after picking a movie ----------
+// order: pick -> snack -> board -> done. Returns the next step that still applies.
+export function nextStep(after, v) {
+  const order = ['pick', 'snack', 'board', 'done'];
+  let k = order.indexOf(after) + 1;
+  const wanted = (step) => (step === 'snack' ? v.features.snacks && !(v.snacks || []).some((x) => x.mine)
+    : step === 'board' ? v.features.boardGames && !(v.boardGames || []).some((g) => g.mine) : true);
+  while (k < order.length - 1 && !wanted(order[k])) k++;
+  return order[k];
+}
+
+export function UpNextSheet({ step, after, v, onGo, onSkip, onDone }) {
+  const insets = useSafeAreaInsets();
+  if (!step) return null;
+  const lead = after === 'pick' ? 'Your movie is in the bucket! 🤫' : after === 'snack' ? 'Snack sorted! 🍿' : after === 'board' ? 'Vote counted! 🎲' : '';
+  const card = {
+    snack: { ic: '🍿', title: 'Up next: wanna bring a snack?', body: 'Totally optional — claim one so nobody doubles up.', tab: 'snacks', btn: 'Pick a snack' },
+    board: { ic: '🎲', title: 'Up next: vote on a board game?', body: 'For while everyone arrives. Suggest one or join someone else\'s.', tab: 'board', btn: 'Vote' },
+    done: { ic: '🎉', title: 'You\'re all set!', body: `See you at ${fmtTime(v.arriveAt)} on ${fmtDay(v.arriveAt)}. Keep an eye on the countdown!`, tab: null, btn: 'Got it' },
+  }[step];
+  return (
+    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 0, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)', zIndex: 40, paddingHorizontal: 12, paddingBottom: insets.bottom + 12 }}>
+      <View accessibilityRole="alert" style={{ backgroundColor: t.panel, borderWidth: 1.5, borderColor: t.gold, borderRadius: 18, padding: 16, gap: 12, maxWidth: 540, width: '100%', alignSelf: 'center' }}>
+        {lead ? <Text style={{ fontFamily: fonts.bodyBold, color: t.good, fontSize: 15 }}>{lead}</Text> : null}
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Text style={{ fontSize: 34 }}>{card.ic}</Text>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ fontFamily: fonts.bodyBold, color: t.ink, fontSize: 17 }}>{card.title}</Text>
+            <P small muted>{card.body}</P>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {card.tab ? <Button style={{ flex: 1 }} kind="ghost" title="Skip" onPress={() => onSkip(step)} /> : null}
+          <Button style={{ flex: 1 }} title={card.btn} onPress={() => (card.tab ? onGo(card.tab) : onDone())} />
+        </View>
+      </View>
+    </View>
   );
 }
 

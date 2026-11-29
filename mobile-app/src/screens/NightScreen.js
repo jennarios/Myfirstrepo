@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import Screen from '../Screen';
 import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poster, Toggle, toast, buzz } from '../components';
 import { api, local, API_URL } from '../api';
-import { WelcomeGuide, Checklist } from './Guide';
+import { WelcomeGuide, Checklist, UpNextSheet, nextStep } from './Guide';
 import { askPermission, scheduleReminders, remindersOn, setRemindersOn, cancelReminders } from '../notifications';
 import { fmtDay, fmtTime, pad, metaLine, money, moneyWords } from '../format';
 import { t, fonts, copy, THEME_LIST } from '../theme';
@@ -42,6 +42,7 @@ export default function NightScreen({ nav, params }) {
   const scrollRef = useRef(null);
   const reminderKey = useRef('');
   const [guide, setGuide] = useState(false);
+  const [upNext, setUpNext] = useState(null); // { step, after }
   const guideChecked = useRef(false);
   const asked = useRef(false);
   const lastStage = useRef(null);
@@ -127,7 +128,13 @@ export default function NightScreen({ nav, params }) {
   const tabs = TABS.filter((x) => !x.feature || v.features[x.feature]);
   const st = displayStage(v, serverNow);
   const ctx = { v, act, movies, getMovies, fetchMovies, rescheduleReminders: () => { reminderKey.current = ''; load(); }, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }), openGuide: () => setGuide(true),
-    goTab: (x) => { setTab(x); scrollRef.current?.scrollTo({ y: 0, animated: false }); } };
+    goTab: (x) => { setTab(x); scrollRef.current?.scrollTo({ y: 0, animated: false }); },
+    // Walk new people through: movie -> snack -> board game -> all set (until they finish once).
+    afterStep: async (after, nv) => {
+      const all = await local.nights();
+      if (all[id]?.flowDone || !nv || nv.stage !== 'planning') { if (after === 'pick') toast('Your secret pick is in! 🤫'); return; }
+      setUpNext({ step: nextStep(after, nv), after });
+    } };
   const Panel = { movie: v.stage === 'planning' ? PickPanel : v.stage === 'seating' ? GuessPanel : RevealPanel, snacks: SnacksPanel, board: BoardPanel, games: GamesPanel, family: FamilyPanel }[tab] || PickPanel;
 
   return (
@@ -137,7 +144,12 @@ export default function NightScreen({ nav, params }) {
         <Panel {...ctx} />
       </Screen>
       <FinalCountdown v={v} now={serverNow} />
-      <WelcomeGuide visible={guide} v={v} act={act} onClose={() => { setGuide(false); local.saveNight(id, { seenGuide: true }); }} onGoTab={ctx.goTab} />
+      <WelcomeGuide visible={guide} v={v} onClose={() => { setGuide(false); local.saveNight(id, { seenGuide: true }); }}
+        onStart={() => ctx.goTab(v.isHost && v.members.length < 2 ? 'family' : 'movie')} />
+      {upNext ? <UpNextSheet step={upNext.step} after={upNext.after} v={v}
+        onGo={(x) => { setUpNext(null); ctx.goTab(x); }}
+        onSkip={(step) => setUpNext({ step: nextStep(step, v), after: null })}
+        onDone={() => { setUpNext(null); local.saveNight(id, { flowDone: true }); }} /> : null}
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: t.tabBar, borderTopWidth: 1, borderColor: t.line, paddingTop: 6, paddingBottom: insets.bottom + 6, paddingHorizontal: 6 }}>
         {tabs.map((x) => {
           const on = x.id === tab;
@@ -283,7 +295,7 @@ const Credit = ({ v }) => (v.catalog === 'tmdb'
   ? <P small muted center style={{ fontSize: 11, lineHeight: 15 }}>Movie data & posters from TMDB · streaming info from JustWatch.{'\n'}This product uses the TMDB API but is not endorsed or certified by TMDB.</P>
   : null);
 
-function PickPanel({ v, act, fetchMovies, goTab }) {
+function PickPanel({ v, act, fetchMovies, goTab, afterStep }) {
   const [q, setQ] = useState('');
   const [sheet, setSheet] = useState(null);
   const { width } = useWindowDimensions();
@@ -322,7 +334,8 @@ function PickPanel({ v, act, fetchMovies, goTab }) {
       <Credit v={v} />
       <Modal visible={!!sheet} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
         {sheet ? <PickSheet movie={sheet} v={v} onClose={() => setSheet(null)} onPick={async () => {
-          if (await act('pick', { movieId: sheet.id })) { buzz.success(); setSheet(null); toast('Your secret pick is in! 🤫'); }
+          const nv = await act('pick', { movieId: sheet.id });
+          if (nv) { buzz.success(); setSheet(null); setTimeout(() => afterStep('pick', nv), 400); }
         }} /> : null}
       </Modal>
     </View>
@@ -506,7 +519,7 @@ function AddRow({ placeholder, button, onAdd }) {
   );
 }
 
-function SnacksPanel({ v, act }) {
+function SnacksPanel({ v, act, afterStep }) {
   const open = v.snacks.filter((x) => !x.claimedBy), taken = v.snacks.filter((x) => x.claimedBy);
   return (
     <View style={{ gap: 16 }}>
@@ -519,7 +532,7 @@ function SnacksPanel({ v, act }) {
           <Row key={x.id} first={!i}>
             <Text style={{ flex: 1, fontFamily: fonts.bodySemi, color: t.ink, fontSize: 16 }}>{x.name}</Text>
             {v.isHost ? <Button title="✕" kind="ghost" small onPress={() => act('snack', { op: 'remove', id: x.id })} /> : null}
-            <Button title="I'll bring it" small onPress={async () => { if (await act('snack', { op: 'claim', id: x.id })) buzz.success(); }} />
+            <Button title="I'll bring it" small onPress={async () => { const nv = await act('snack', { op: 'claim', id: x.id }); if (nv) { buzz.success(); afterStep('snack', nv); } }} />
           </Row>
         )) : <P muted>Everything is claimed! Add more above.</P>}
       </Card>
@@ -542,12 +555,12 @@ function SnacksPanel({ v, act }) {
 }
 
 // ---------- Board games ----------
-function BoardPanel({ v, act }) {
+function BoardPanel({ v, act, afterStep }) {
   return (
     <View style={{ gap: 16 }}>
       <H2>Board game vote</H2>
       <P small muted>Suggest a game, or tap “I'm in” on someone else's. Most votes rises to the top.</P>
-      <AddRow placeholder="e.g. Uno, Clue, Pictionary" button="Suggest" onAdd={(name) => act('boardgame', { op: 'add', name })} />
+      <AddRow placeholder="e.g. Uno, Clue, Pictionary" button="Suggest" onAdd={async (name) => { const nv = await act('boardgame', { op: 'add', name }); if (nv) afterStep('board', nv); return nv; }} />
       <Card style={{ gap: 0 }}>
         {v.boardGames.length ? v.boardGames.map((g, i) => (
           <Row key={g.id} first={!i}>
@@ -557,7 +570,7 @@ function BoardPanel({ v, act }) {
               <Text style={{ fontFamily: fonts.body, color: t.muted, fontSize: 13 }}>{g.voters.join(', ')}</Text>
             </View>
             {v.isHost ? <Button title="✕" kind="ghost" small onPress={() => act('boardgame', { op: 'remove', id: g.id })} /> : null}
-            <Button title={g.mine ? 'Leave' : "I'm in"} kind={g.mine ? 'ghost' : 'gold'} small onPress={() => act('boardgame', { op: 'vote', id: g.id })} />
+            <Button title={g.mine ? 'Leave' : "I'm in"} kind={g.mine ? 'ghost' : 'gold'} small onPress={async () => { const nv = await act('boardgame', { op: 'vote', id: g.id }); if (nv && nv.boardGames.some((x) => x.mine)) afterStep('board', nv); }} />
           </Row>
         )) : <P muted>No games suggested yet.</P>}
       </Card>
