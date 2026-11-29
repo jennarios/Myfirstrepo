@@ -316,6 +316,10 @@ function renderNight(id) {
     applyTheme(v.theme);
     local.saveNight(id, { title: v.title, startAt: v.startAt, isHost: v.isHost });
     if (stageChanged) { S.movies = null; S.q = ''; if (v.stage !== 'planning') S.tab = 'movie'; }
+    if (!S.guideChecked) {
+      S.guideChecked = true;
+      if (!local.nights()[id]?.seenGuide && v.stage !== 'showtime') setTimeout(() => openGuide(), 300);
+    }
     if (json !== S.lastJson) {
       S.lastJson = json;
       // Don't yank the page out from under someone who is typing.
@@ -422,6 +426,7 @@ function renderNight(id) {
           <div class="big">${v.pickCount} / ${v.members.length}</div>
           <div>${v.pickCount === v.members.length ? 'Everyone has picked!' : 'people have dropped in a pick'}</div>
         </div>
+        ${checklist()}
         ${v.myPick ? `
           <div class="card stack">
             <h3>Your secret pick</h3>
@@ -628,6 +633,7 @@ function renderNight(id) {
           <div class="small" style="word-break:break-all">${esc(link)}</div>
         </div>
         <div class="row"><button class="btn btn-gold grow" id="share">Share invite</button><button class="btn btn-ghost grow" id="copy">Copy link</button></div>
+        <button class="btn btn-ghost btn-block" id="howItWorks">🎟️ My ticket &amp; how it works</button>
         <div class="card stack">
           <h3>📺 Show it on the TV</h3>
           <p class="small muted">On your TV's web browser, go to <strong>${esc(location.host)}/tv</strong> and enter code <strong>${esc(v.code)}</strong>. Or open TV mode here and AirPlay / cast this screen to the TV.</p>
@@ -649,6 +655,7 @@ function renderNight(id) {
             </div>
           </div>` : `<p class="center muted small">Hosted by ${esc(v.hostName)}</p>`}
       </div>`;
+    $('#howItWorks').addEventListener('click', () => openGuide());
     $('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); toast('Link copied!'); } catch { toast(link); } });
     $('#share').addEventListener('click', async () => {
       const text = `You're invited to ${v.title}! Arrive by ${fmtTime(v.arriveAt)} on ${fmtDay(v.startAt)}. Join on Good Reel Hunting with code ${v.code}:`;
@@ -660,6 +667,117 @@ function renderNight(id) {
       const msg = b.dataset.host === 'openDoors' ? 'Open doors early? This locks everyone\'s picks and starts the clues.' : 'Start the 10-second countdown and reveal the movie to everyone?';
       if (confirm(msg)) act('host', { op: b.dataset.host });
     }));
+  }
+
+
+  // ----- your checklist (Movie tab, before doors open) -----
+  function checklist() {
+    const v = S.v;
+    const mySnack = (v.snacks || []).find((x) => x.mine);
+    const items = [];
+    if (v.isHost) items.push({ done: v.members.length > 1, text: v.members.length > 1 ? `Family invited (${v.members.length - 1} joined)` : 'Invite your family', go: 'family' });
+    items.push({ done: !!v.myPick, text: v.myPick ? 'Secret movie picked' : 'Pick your secret movie', go: null });
+    if (v.features.snacks) items.push({ done: !!mySnack, text: mySnack ? `Bringing ${mySnack.name}` : 'Bring a snack (optional)', go: 'snacks' });
+    items.push({ done: false, text: `Arrive by ${fmtTime(v.arriveAt)} on ${fmtDay(v.arriveAt)}`, go: null });
+    return `<div class="card checklist"><h3>Your checklist</h3><ul>${items.map((it) => `
+      <li class="${it.done ? 'done' : ''}"><span class="check">${it.done ? '✓' : ''}</span><span class="grow">${esc(it.text)}</span>
+      ${it.go && !it.done ? `<button class="btn btn-ghost btn-small" data-go="${it.go}">Go</button>` : ''}</li>`).join('')}</ul></div>`;
+  }
+  panel.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]');
+    if (b && b.closest('.checklist')) { S.tab = b.dataset.go; renderTabs(); renderPanel(); window.scrollTo(0, 0); }
+  });
+
+  // ----- your ticket + "how tonight works" -----
+  function ticketHtml(v) {
+    return `<div class="admit">
+      <div class="admit-main">
+        <div class="admit-top">${v.isHost ? 'Host · All access' : 'Admit one'}</div>
+        <div class="admit-title">${esc(v.title)}</div>
+        <div class="admit-grid">
+          <div><small>${v.isHost ? 'Host' : 'Guest'}</small><b>${esc(v.me.name)}</b></div>
+          <div><small>Date</small><b>${fmtDay(v.startAt)}</b></div>
+          <div><small>Doors open</small><b>${fmtTime(v.arriveAt)}</b></div>
+          <div><small>Showtime</small><b>${fmtTime(v.startAt)}</b></div>
+          <div><small>Hosted by</small><b>${esc(v.hostName)}</b></div>
+          <div><small>Seat</small><b>Anywhere comfy</b></div>
+        </div>
+      </div>
+      <div class="admit-stub"><span>No. ${esc(v.code)}</span><i class="barcode"></i></div>
+    </div>`;
+  }
+  function guideSteps(v) {
+    const arrive = fmtTime(v.arriveAt), start = fmtTime(v.startAt);
+    const steps = [{ kind: 'ticket' }];
+    if (v.isHost) {
+      steps.push({ icon: '📨', title: 'Invite your family', body: `Share your invite code <strong>${esc(v.code)}</strong>. Everyone who joins gets their own ticket and can play along.`, action: { label: 'Share invite', go: 'family' } });
+    }
+    steps.push({ icon: '🤫', title: 'Pick your secret movie', body: 'Browse and drop one movie in the bucket. Nobody can see your pick — not even the host. If two or more people pick the same movie, it wins!' });
+    if (v.features.snacks) steps.push({ kind: 'snacks' });
+    if (v.features.boardGames) steps.push({ icon: '🎲', title: 'Vote on a board game', body: 'Suggest a game for while everyone arrives, or tap “I\'m in” on someone else\'s. The most votes wins.' });
+    steps.push({ icon: '⏰', title: `Arrive by ${arrive}`, body: `Watch the countdown! At ${arrive} the doors open and everyone's picks are locked in.` });
+    if (v.features.games) steps.push({ icon: '🕵️', title: 'Guess the movie', body: 'Once doors open, clues about the winning movie appear one at a time. Guess early for more points — and try Forehead Flicks in the Games tab!' });
+    steps.push({ icon: '🎬', title: 'Showtime!', body: v.isHost
+      ? `At ${start} everyone gets a 10-second countdown, then the movie is revealed — automatically. You'll get a button to open it on your streaming app. Want it on the big screen? Use TV mode in the Family tab.`
+      : `At ${start} everyone gets a 10-second countdown, then the movie is revealed. Grab your snack and get comfy!` });
+    return steps;
+  }
+  function openGuide() {
+    const v = S.v; if (!v || $('#guide')) return;
+    local.saveNight(id, { seenGuide: true });
+    const steps = guideSteps(v);
+    let i = 0;
+    const ov = document.createElement('div');
+    ov.className = 'overlay guide'; ov.id = 'guide';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'How tonight works');
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    const draw = () => {
+      const st = steps[i], last = i === steps.length - 1;
+      let bodyHtml;
+      if (st.kind === 'ticket') {
+        bodyHtml = `<div class="guide-ticket">${ticketHtml(S.v)}</div>
+          <h2 class="center">${v.isHost ? 'You\'re hosting!' : 'You\'re in! 🎉'}</h2>
+          <p class="center muted">Here's your ticket. Swipe through to see how tonight works.</p>`;
+      } else if (st.kind === 'snacks') {
+        const open = (S.v.snacks || []).filter((x) => !x.claimedBy).slice(0, 6);
+        const mine = (S.v.snacks || []).filter((x) => x.mine);
+        bodyHtml = `<div class="guide-icon">🍿</div><h2 class="center">Wanna bring a snack?</h2>
+          <p class="center muted">Totally optional. Claim one and it's crossed off for everyone else.</p>
+          ${mine.length ? `<p class="center"><span class="pill good">You're bringing ${esc(mine.map((x) => x.name).join(' & '))}</span></p>` : ''}
+          <ul class="list guide-snacks">${open.map((x) => `<li><span class="grow name">${esc(x.name)}</span><button class="btn btn-gold btn-small" data-claim="${x.id}">I'll bring it</button></li>`).join('') || '<li class="muted">Everything is claimed — you can add more in the Snacks tab.</li>'}</ul>`;
+      } else {
+        bodyHtml = `<div class="guide-icon">${st.icon}</div><h2 class="center">${esc(st.title)}</h2><p class="center">${st.body}</p>
+          ${st.action ? `<p class="center"><button class="btn btn-ghost" data-action="${st.action.go}">${st.action.label}</button></p>` : ''}`;
+      }
+      ov.innerHTML = `
+        <div class="ov-top"><span class="small muted">${i + 1} of ${steps.length}</span><button class="back" data-x>Skip</button></div>
+        <div class="guide-body">${bodyHtml}</div>
+        <div class="guide-dots">${steps.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="row">
+          ${i > 0 ? '<button class="btn btn-ghost grow" data-prev>Back</button>' : ''}
+          <button class="btn btn-gold grow" data-next>${last ? (v.myPick ? 'Let\'s go! 🎬' : 'Pick my movie 🎬') : st.kind === 'snacks' ? 'Maybe later →' : 'Next →'}</button>
+        </div>`;
+      $('[data-x]', ov).addEventListener('click', close);
+      $('[data-prev]', ov)?.addEventListener('click', () => { i--; draw(); });
+      $('[data-next]', ov).addEventListener('click', () => {
+        if (last) { close(); S.tab = 'movie'; renderTabs(); renderPanel(); window.scrollTo(0, 0); return; }
+        i++; draw();
+      });
+      $$('[data-claim]', ov).forEach((b) => b.addEventListener('click', async () => {
+        if (await act('snack', { op: 'claim', id: b.dataset.claim })) { toast('Thanks! 🍿'); i++; draw(); }
+      }));
+      $$('[data-action]', ov).forEach((b) => b.addEventListener('click', () => { close(); S.tab = b.dataset.action; renderTabs(); renderPanel(); window.scrollTo(0, 0); }));
+    };
+    // Swipe left/right between cards.
+    let x0 = null;
+    ov.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    ov.addEventListener('touchend', (e) => {
+      if (x0 == null) return;
+      const dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (dx < -50 && i < steps.length - 1) { i++; draw(); } else if (dx > 50 && i > 0) { i--; draw(); }
+    });
+    draw();
   }
 
   load();

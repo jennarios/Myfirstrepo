@@ -526,3 +526,41 @@ body[data-theme="storybook"] .tv-hero-left .night-title { font-size: 2.7rem; let
 body[data-theme="storybook"] .tv-code { font-size: 3rem; letter-spacing: .15em; }
 body[data-theme="storybook"] .tv-hero .clock b { font-size: 5.5rem; }
 body[data-theme="storybook"] .tv-qr { width: min(100%, 13rem); }
+
+
+/* ---------- Your ticket ---------- */
+.admit { display: flex; background: var(--ticket-bg); color: var(--ticket-fg); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 40px rgba(0,0,0,.45);
+  -webkit-mask: radial-gradient(circle 11px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 11px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle 11px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 11px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat; }
+.admit-main { flex: 1; padding: 16px 18px 16px 22px; min-width: 0; }
+.admit-top { font-family: var(--font-num); letter-spacing: .3em; text-transform: uppercase; font-size: .95rem; color: var(--red); }
+.admit-title { font-family: var(--font-display); font-size: 1.55rem; line-height: 1.1; margin: 4px 0 12px; }
+.admit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.admit-grid small { display: block; font-size: .62rem; text-transform: uppercase; letter-spacing: .12em; opacity: .65; }
+.admit-grid b { display: block; font-size: .92rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admit-stub { width: 64px; border-left: 2px dashed currentColor; opacity: .9; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 14px 0; }
+.admit-stub span { writing-mode: vertical-rl; font-family: var(--font-num); letter-spacing: .2em; font-size: .9rem; }
+.barcode { display: block; width: 30px; height: 70px; background: repeating-linear-gradient(0deg, currentColor 0 2px, transparent 2px 4px, currentColor 4px 5px, transparent 5px 8px); opacity: .8; }
+
+/* ---------- How tonight works ---------- */
+.overlay.guide { z-index: 65; }
+.guide-body { flex: 1; overflow: auto; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 10px 0; max-width: 520px; width: 100%; margin: 0 auto; animation: guide-in .35s ease; }
+@keyframes guide-in { from { opacity: 0; transform: translateY(14px); } }
+.guide-ticket { animation: ticket-in .7s cubic-bezier(.2,.8,.2,1.1); }
+@keyframes ticket-in { from { opacity: 0; transform: translateY(60px) rotate(-6deg) scale(.9); } }
+.guide-icon { font-size: 4rem; text-align: center; line-height: 1; }
+.guide-body h2 { margin-top: 4px; }
+.guide-body p { font-size: 1.05rem; }
+.guide-snacks { margin-top: 6px; }
+.guide-dots { display: flex; justify-content: center; gap: 7px; margin: 8px 0 14px; }
+.guide-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.guide-dots i.on { background: var(--gold); width: 22px; border-radius: 99px; }
+.overlay.guide > .row { max-width: 520px; width: 100%; margin: 0 auto; }
+@media (prefers-reduced-motion: reduce) { .guide-body, .guide-ticket { animation: none; } }
+
+/* ---------- Checklist ---------- */
+.checklist ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.checklist li { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.checklist .check { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: .8rem; flex: none; }
+.checklist li.done .check { background: var(--good); border-color: var(--good); color: #0d1a10; }
+.checklist li.done .grow { color: var(--muted); }
