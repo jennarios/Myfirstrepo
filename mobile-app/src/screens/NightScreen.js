@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import Screen from '../Screen';
 import { Marquee, Button, Card, Ticket, Notice, Field, H2, H3, P, B, Pill, Poster, Toggle, toast, buzz } from '../components';
 import { api, local, API_URL } from '../api';
+import { WelcomeGuide, Checklist } from './Guide';
 import { askPermission, scheduleReminders, remindersOn, setRemindersOn, cancelReminders } from '../notifications';
 import { fmtDay, fmtTime, pad, metaLine, money, moneyWords } from '../format';
 import { t, fonts, copy, THEME_LIST } from '../theme';
@@ -40,6 +41,8 @@ export default function NightScreen({ nav, params }) {
   const [movies, setMovies] = useState(null);
   const scrollRef = useRef(null);
   const reminderKey = useRef('');
+  const [guide, setGuide] = useState(false);
+  const guideChecked = useRef(false);
   const asked = useRef(false);
   const lastStage = useRef(null);
   const bumping = useRef(false);
@@ -55,6 +58,10 @@ export default function NightScreen({ nav, params }) {
     lastStage.current = nv.stage;
     nav.setTheme?.(nv.theme);
     setV(nv);
+    if (!guideChecked.current) {
+      guideChecked.current = true;
+      if (nv.stage !== 'showtime') local.nights().then((all) => { if (!all[id]?.seenGuide) setGuide(true); });
+    }
     // (Re)schedule reminders when anything they mention changes.
     const key = JSON.stringify([nv.arriveAt, nv.startAt, nv.title, nv.stage, nv.myPick?.id, (nv.snacks || []).filter((x) => x.mine).map((x) => x.name)]);
     if (key !== reminderKey.current) {
@@ -119,7 +126,8 @@ export default function NightScreen({ nav, params }) {
 
   const tabs = TABS.filter((x) => !x.feature || v.features[x.feature]);
   const st = displayStage(v, serverNow);
-  const ctx = { v, act, movies, getMovies, fetchMovies, rescheduleReminders: () => { reminderKey.current = ''; load(); }, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }) };
+  const ctx = { v, act, movies, getMovies, fetchMovies, rescheduleReminders: () => { reminderKey.current = ''; load(); }, nav, setTab, serverNow, openForehead: (list) => nav.push('forehead', { movies: list }), openGuide: () => setGuide(true),
+    goTab: (x) => { setTab(x); scrollRef.current?.scrollTo({ y: 0, animated: false }); } };
   const Panel = { movie: v.stage === 'planning' ? PickPanel : v.stage === 'seating' ? GuessPanel : RevealPanel, snacks: SnacksPanel, board: BoardPanel, games: GamesPanel, family: FamilyPanel }[tab] || PickPanel;
 
   return (
@@ -129,6 +137,7 @@ export default function NightScreen({ nav, params }) {
         <Panel {...ctx} />
       </Screen>
       <FinalCountdown v={v} now={serverNow} />
+      <WelcomeGuide visible={guide} v={v} act={act} onClose={() => { setGuide(false); local.saveNight(id, { seenGuide: true }); }} onGoTab={ctx.goTab} />
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: t.tabBar, borderTopWidth: 1, borderColor: t.line, paddingTop: 6, paddingBottom: insets.bottom + 6, paddingHorizontal: 6 }}>
         {tabs.map((x) => {
           const on = x.id === tab;
@@ -274,7 +283,7 @@ const Credit = ({ v }) => (v.catalog === 'tmdb'
   ? <P small muted center style={{ fontSize: 11, lineHeight: 15 }}>Movie data & posters from TMDB · streaming info from JustWatch.{'\n'}This product uses the TMDB API but is not endorsed or certified by TMDB.</P>
   : null);
 
-function PickPanel({ v, act, fetchMovies }) {
+function PickPanel({ v, act, fetchMovies, goTab }) {
   const [q, setQ] = useState('');
   const [sheet, setSheet] = useState(null);
   const { width } = useWindowDimensions();
@@ -285,6 +294,7 @@ function PickPanel({ v, act, fetchMovies }) {
   return (
     <View style={{ gap: 16 }}>
       <Ticket kicker="THE SECRET BUCKET" big={`${v.pickCount} / ${v.members.length}`}>{v.pickCount === v.members.length ? 'Everyone has picked!' : 'people have dropped in a pick'}</Ticket>
+      <Checklist v={v} onGoTab={goTab} />
       {v.myPick ? (
         <Card>
           <H3>YOUR SECRET PICK</H3>
@@ -593,7 +603,7 @@ function RemindersCard({ v, rescheduleReminders }) {
   );
 }
 
-function FamilyPanel({ v, act, rescheduleReminders }) {
+function FamilyPanel({ v, act, rescheduleReminders, openGuide }) {
   const link = `${API_URL}/#/join/${v.code}`;
   const msg = `You're invited to ${v.title}! Arrive by ${fmtTime(v.arriveAt)} on ${fmtDay(v.startAt)}. Open the Good Reel Hunting app and enter code ${v.code} — or join on the web: ${link}`;
   return (
@@ -608,6 +618,7 @@ function FamilyPanel({ v, act, rescheduleReminders }) {
         }} />
         <Button style={{ flex: 1 }} title="Copy code" kind="ghost" onPress={async () => { await Clipboard.setStringAsync(v.code); toast('Code copied!'); }} />
       </View>
+      <Button kind="ghost" title="🎟️ My ticket & how it works" onPress={openGuide} />
       <RemindersCard v={v} rescheduleReminders={rescheduleReminders} />
       <Card>
         <H3>📺 SHOW IT ON THE TV</H3>

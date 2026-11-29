@@ -700,7 +700,7 @@ function renderNight(id) {
           <div><small>Doors open</small><b>${fmtTime(v.arriveAt)}</b></div>
           <div><small>Showtime</small><b>${fmtTime(v.startAt)}</b></div>
           <div><small>Hosted by</small><b>${esc(v.hostName)}</b></div>
-          <div><small>Seat</small><b>Anywhere comfy</b></div>
+          <div><small>Seat</small><b>Comfy spot</b></div>
         </div>
       </div>
       <div class="admit-stub"><span>No. ${esc(v.code)}</span><i class="barcode"></i></div>
