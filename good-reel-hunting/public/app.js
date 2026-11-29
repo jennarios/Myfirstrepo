@@ -473,7 +473,7 @@ function renderNight(id) {
     const close = () => ov.remove();
     $('[data-x]', ov).addEventListener('click', close);
     $('[data-go]', ov).addEventListener('click', async () => {
-      if (await act('pick', { movieId: mv.id })) { close(); toast('Your secret pick is in! 🤫'); }
+      if (await act('pick', { movieId: mv.id })) { close(); toast('Your secret pick is in! 🤫'); setTimeout(() => upNext('pick'), 500); }
     });
   }
 
@@ -579,7 +579,10 @@ function renderNight(id) {
           ${s.mine ? `<button class="btn btn-ghost btn-small" data-op="unclaim" data-id="${s.id}">Undo</button>` : '<span class="pill good">Covered</span>'}</li>`).join('')}</ul></div>` : ''}
       </div>`;
     $('#addSnack').addEventListener('submit', async (e) => { e.preventDefault(); const i = e.target.name; if (await act('snack', { op: 'add', name: i.value })) i.value = ''; });
-    $$('[data-op]', panel).forEach((b) => b.addEventListener('click', () => act('snack', { op: b.dataset.op, id: b.dataset.id })));
+    $$('[data-op]', panel).forEach((b) => b.addEventListener('click', async () => {
+      const ok = await act('snack', { op: b.dataset.op, id: b.dataset.id });
+      if (ok && b.dataset.op === 'claim') setTimeout(() => upNext('snack'), 400);
+    }));
   }
 
   // ----- board games -----
@@ -595,8 +598,11 @@ function renderNight(id) {
           ${v.isHost ? `<button class="btn btn-ghost btn-small" data-op="remove" data-id="${g.id}" aria-label="Remove">✕</button>` : ''}
           <button class="btn btn-small ${g.mine ? 'btn-ghost' : 'btn-gold'}" data-op="vote" data-id="${g.id}">${g.mine ? 'Leave' : "I'm in"}</button></li>`).join('') : '<li class="muted">No games suggested yet.</li>'}</ul></div>
       </div>`;
-    $('#addGame').addEventListener('submit', async (e) => { e.preventDefault(); const i = e.target.name; if (await act('boardgame', { op: 'add', name: i.value })) i.value = ''; });
-    $$('[data-op]', panel).forEach((b) => b.addEventListener('click', () => act('boardgame', { op: b.dataset.op, id: b.dataset.id })));
+    $('#addGame').addEventListener('submit', async (e) => { e.preventDefault(); const i = e.target.name; if (await act('boardgame', { op: 'add', name: i.value })) { i.value = ''; i.blur(); setTimeout(() => upNext('board'), 400); } });
+    $$('[data-op]', panel).forEach((b) => b.addEventListener('click', async () => {
+      const ok = await act('boardgame', { op: b.dataset.op, id: b.dataset.id });
+      if (ok && b.dataset.op === 'vote' && S.v.boardGames.some((g) => g.mine)) setTimeout(() => upNext('board'), 400);
+    }));
   }
 
   // ----- games -----
@@ -706,84 +712,95 @@ function renderNight(id) {
       <div class="admit-stub"><span>No. ${esc(v.code)}</span><i class="barcode"></i></div>
     </div>`;
   }
-  function guideSteps(v) {
-    const arrive = fmtTime(v.arriveAt), start = fmtTime(v.startAt);
-    const steps = [{ kind: 'ticket' }];
-    if (v.isHost) {
-      steps.push({ icon: '📨', title: 'Invite your family', body: `Share your invite code <strong>${esc(v.code)}</strong>. Everyone who joins gets their own ticket and can play along.`, action: { label: 'Share invite', go: 'family' } });
-    }
-    steps.push({ icon: '🤫', title: 'Pick your secret movie', body: 'Browse and drop one movie in the bucket. Nobody can see your pick — not even the host. If two or more people pick the same movie, it wins!' });
-    if (v.features.snacks) steps.push({ kind: 'snacks' });
-    if (v.features.boardGames) steps.push({ icon: '🎲', title: 'Vote on a board game', body: 'Suggest a game for while everyone arrives, or tap “I\'m in” on someone else\'s. The most votes wins.' });
-    steps.push({ icon: '⏰', title: `Arrive by ${arrive}`, body: `Watch the countdown! At ${arrive} the doors open and everyone's picks are locked in.` });
-    if (v.features.games) steps.push({ icon: '🕵️', title: 'Guess the movie', body: 'Once doors open, clues about the winning movie appear one at a time. Guess early for more points — and try Forehead Flicks in the Games tab!' });
-    steps.push({ icon: '🎬', title: 'Showtime!', body: v.isHost
-      ? `At ${start} everyone gets a 10-second countdown, then the movie is revealed — automatically. You'll get a button to open it on your streaming app. Want it on the big screen? Use TV mode in the Family tab.`
-      : `At ${start} everyone gets a 10-second countdown, then the movie is revealed. Grab your snack and get comfy!` });
-    return steps;
+  function planItems(v) {
+    const items = [];
+    if (v.isHost) items.push({ icon: '📨', text: 'Invite your family', sub: `Share code ${v.code}` });
+    items.push({ icon: '🤫', text: 'Pick your secret movie', sub: 'Nobody sees it. Same picks win!' });
+    if (v.features.snacks) items.push({ icon: '🍿', text: 'Bring a snack', sub: 'Optional', optional: true });
+    if (v.features.boardGames) items.push({ icon: '🎲', text: 'Vote on a board game', sub: 'Optional', optional: true });
+    items.push({ icon: '⏰', text: `Arrive by ${fmtTime(v.arriveAt)}`, sub: `${fmtDay(v.arriveAt)} — picks lock when doors open` });
+    items.push({ icon: '🎬', text: `Showtime at ${fmtTime(v.startAt)}`, sub: v.features.games ? 'Guess the movie from clues, then the big reveal' : 'Countdown, then the big reveal' });
+    return items;
   }
   function openGuide() {
     const v = S.v; if (!v || $('#guide')) return;
-    local.saveNight(id, { seenGuide: true });
-    const steps = guideSteps(v);
     let i = 0;
     const ov = document.createElement('div');
     ov.className = 'overlay guide'; ov.id = 'guide';
-    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'How tonight works');
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Your ticket and tonight\'s plan');
     document.body.appendChild(ov);
-    const close = () => ov.remove();
-    const draw = () => {
-      const st = steps[i], last = i === steps.length - 1;
-      let bodyHtml;
-      if (st.kind === 'ticket') {
-        bodyHtml = `<div class="guide-ticket">${ticketHtml(S.v)}</div>
-          <h2 class="center">${v.isHost ? 'You\'re hosting!' : 'You\'re in! 🎉'}</h2>
-          <p class="center muted">Here's your ticket. Swipe through to see how tonight works.</p>`;
-      } else if (st.kind === 'snacks') {
-        const open = (S.v.snacks || []).filter((x) => !x.claimedBy).slice(0, 6);
-        const mine = (S.v.snacks || []).filter((x) => x.mine);
-        bodyHtml = `<div class="guide-icon">🍿</div><h2 class="center">Wanna bring a snack?</h2>
-          <p class="center muted">Totally optional. Claim one and it's crossed off for everyone else.</p>
-          ${mine.length ? `<p class="center"><span class="pill good">You're bringing ${esc(mine.map((x) => x.name).join(' & '))}</span></p>` : ''}
-          <ul class="list guide-snacks">${open.map((x) => `<li><span class="grow name">${esc(x.name)}</span><button class="btn btn-gold btn-small" data-claim="${x.id}">I'll bring it</button></li>`).join('') || '<li class="muted">Everything is claimed — you can add more in the Snacks tab.</li>'}</ul>`;
-      } else {
-        bodyHtml = `<div class="guide-icon">${st.icon}</div><h2 class="center">${esc(st.title)}</h2><p class="center">${st.body}</p>
-          ${st.action ? `<p class="center"><button class="btn btn-ghost" data-action="${st.action.go}">${st.action.label}</button></p>` : ''}`;
-      }
-      ov.innerHTML = `
-        <div class="ov-top"><span class="small muted">${i + 1} of ${steps.length}</span><button class="back" data-x>Skip</button></div>
-        <div class="guide-body">${bodyHtml}</div>
-        <div class="guide-dots">${steps.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
-        <div class="row">
-          ${i > 0 ? '<button class="btn btn-ghost grow" data-prev>Back</button>' : ''}
-          <button class="btn btn-gold grow" data-next>${last ? (v.myPick ? 'Let\'s go! 🎬' : 'Pick my movie 🎬') : st.kind === 'snacks' ? 'Maybe later →' : 'Next →'}</button>
-        </div>`;
-      $('[data-x]', ov).addEventListener('click', close);
-      $('[data-prev]', ov)?.addEventListener('click', () => { i--; draw(); });
-      $('[data-next]', ov).addEventListener('click', () => {
-        if (last) { close(); S.tab = 'movie'; renderTabs(); renderPanel(); window.scrollTo(0, 0); return; }
-        i++; draw();
-      });
-      $$('[data-claim]', ov).forEach((b) => b.addEventListener('click', async () => {
-        if (await act('snack', { op: 'claim', id: b.dataset.claim })) { toast('Thanks! 🍿'); i++; draw(); }
-      }));
-      $$('[data-action]', ov).forEach((b) => b.addEventListener('click', () => { close(); S.tab = b.dataset.action; renderTabs(); renderPanel(); window.scrollTo(0, 0); }));
+    const close = () => { ov.remove(); local.saveNight(id, { seenGuide: true }); };
+    const start = () => {
+      close();
+      // Hosts start by inviting; everyone else starts by picking a movie.
+      S.tab = v.isHost && v.members.length < 2 ? 'family' : 'movie';
+      renderTabs(); renderPanel(); window.scrollTo(0, 0);
     };
-    // Swipe left/right between cards.
+    const draw = () => {
+      const body = i === 0 ? `
+          <div class="guide-ticket">${ticketHtml(S.v)}</div>
+          <h2 class="center">${v.isHost ? 'You\'re hosting!' : 'You\'re in! 🎉'}</h2>
+          <p class="center muted">Here's your ticket to ${esc(v.title)}.</p>` : `
+          <h2 class="center">Tonight's plan</h2>
+          <ol class="plan">${planItems(S.v).map((it, k) => `
+            <li><span class="plan-num">${k + 1}</span><span class="plan-ic">${it.icon}</span>
+              <span class="grow"><strong>${esc(it.text)}</strong><small>${esc(it.sub)}</small></span></li>`).join('')}</ol>`;
+      ov.innerHTML = `
+        <div class="ov-top"><span></span><button class="back" data-x>Skip</button></div>
+        <div class="guide-body">${body}</div>
+        <div class="guide-dots"><i class="${i === 0 ? 'on' : ''}"></i><i class="${i === 1 ? 'on' : ''}"></i></div>
+        <button class="btn btn-gold btn-block" data-next>${i === 0 ? 'See tonight\'s plan →' : 'Let\'s get started →'}</button>`;
+      $('[data-x]', ov).addEventListener('click', start);
+      $('[data-next]', ov).addEventListener('click', () => { if (i === 0) { i = 1; draw(); } else start(); });
+    };
     let x0 = null;
     ov.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
     ov.addEventListener('touchend', (e) => {
       if (x0 == null) return;
       const dx = e.changedTouches[0].clientX - x0; x0 = null;
-      if (dx < -50 && i < steps.length - 1) { i++; draw(); } else if (dx > 50 && i > 0) { i--; draw(); }
+      if (dx < -50 && i === 0) { i = 1; draw(); } else if (dx > 50 && i === 1) { i = 0; draw(); }
     });
     draw();
+  }
+
+  // ----- "Up next": walk new people through it one step at a time -----
+  // After picking a movie -> snack -> board game -> all set. Shown until they finish or skip.
+  function upNext(after) {
+    const v = S.v;
+    if (!v || v.stage !== 'planning' || local.nights()[id]?.flowDone) return;
+    const order = ['pick', 'snack', 'board', 'done'];
+    let k = order.indexOf(after) + 1;
+    const wanted = (step) => (step === 'snack' ? v.features.snacks && !(v.snacks || []).some((x) => x.mine)
+      : step === 'board' ? v.features.boardGames && !(v.boardGames || []).some((g) => g.mine) : true);
+    while (k < order.length - 1 && !wanted(order[k])) k++;
+    const step = order[k];
+    $('#upnext')?.remove();
+    const el = document.createElement('div');
+    el.id = 'upnext'; el.className = 'upnext'; el.setAttribute('role', 'dialog');
+    const lead = after === 'pick' ? 'Your movie is in the bucket! 🤫' : after === 'snack' ? 'Snack sorted! 🍿' : after === 'board' ? 'Vote counted! 🎲' : '';
+    const card = {
+      snack: { ic: '🍿', title: 'Up next: wanna bring a snack?', body: 'Totally optional — claim one so nobody doubles up.', go: 'snacks', btn: 'Pick a snack' },
+      board: { ic: '🎲', title: 'Up next: vote on a board game?', body: 'For while everyone arrives. Suggest one or join someone else\'s.', go: 'board', btn: 'Vote' },
+      done: { ic: '🎉', title: 'You\'re all set!', body: `See you at ${fmtTime(v.arriveAt)} on ${fmtDay(v.arriveAt)}. Keep an eye on the countdown!`, go: null, btn: 'Got it' },
+    }[step];
+    el.innerHTML = `<div class="upnext-card">
+      ${lead ? `<p class="upnext-lead">${lead}</p>` : ''}
+      <div class="upnext-row"><span class="upnext-ic">${card.ic}</span><div><strong>${card.title}</strong><p class="small muted">${card.body}</p></div></div>
+      <div class="row">${card.go ? '<button class="btn btn-ghost grow" data-skip>Skip</button>' : ''}<button class="btn btn-gold grow" data-go>${card.btn}</button></div>
+    </div>`;
+    document.body.appendChild(el);
+    const done = () => { el.remove(); if (step === 'done') local.saveNight(id, { flowDone: true }); };
+    $('[data-go]', el).addEventListener('click', () => {
+      done();
+      if (card.go) { S.tab = card.go; renderTabs(); renderPanel(); window.scrollTo(0, 0); }
+    });
+    $('[data-skip]', el)?.addEventListener('click', () => { el.remove(); upNext(step); });
   }
 
   load();
   const poll = setInterval(load, 3000);
   const tick = setInterval(renderHero, 1000);
-  cleanup = () => { alive = false; clearInterval(poll); clearInterval(tick); $$('.overlay').forEach((o) => o.remove()); };
+  cleanup = () => { alive = false; clearInterval(poll); clearInterval(tick); $('#upnext')?.remove(); $$('.overlay').forEach((o) => o.remove()); };
 }
 
 // ---------- TV mode (big screen, read-only) ----------

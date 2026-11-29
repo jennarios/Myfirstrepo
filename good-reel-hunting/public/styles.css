@@ -564,3 +564,22 @@ body[data-theme="storybook"] .tv-qr { width: min(100%, 13rem); }
 .checklist .check { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: .8rem; flex: none; }
 .checklist li.done .check { background: var(--good); border-color: var(--good); color: #0d1a10; }
 .checklist li.done .grow { color: var(--muted); }
+
+
+/* ---------- Tonight's plan ---------- */
+.plan { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }
+.plan li { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.plan-num { width: 26px; height: 26px; border-radius: 50%; background: var(--gold); color: var(--on-gold); font-family: var(--font-num); font-size: 1.1rem; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.plan-ic { font-size: 1.5rem; flex: none; }
+.plan strong { display: block; }
+.plan small { display: block; color: var(--muted); font-size: .82rem; }
+
+/* ---------- Up next sheet ---------- */
+.upnext { position: fixed; left: 0; right: 0; bottom: 0; z-index: 66; display: flex; justify-content: center; padding: 0 12px calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.55) 40%); animation: upnext-in .35s cubic-bezier(.2,.8,.2,1); }
+@keyframes upnext-in { from { transform: translateY(100%); } }
+.upnext-card { width: 100%; max-width: 540px; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1.5px solid var(--gold); border-radius: 18px; padding: 16px; box-shadow: 0 -10px 40px rgba(0,0,0,.45); }
+.upnext-lead { margin: 0 0 8px; font-weight: 700; color: var(--good); }
+.upnext-row { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.upnext-ic { font-size: 2.2rem; line-height: 1; }
+.upnext-row strong { font-size: 1.1rem; }
+@media (prefers-reduced-motion: reduce) { .upnext { animation: none; } }
